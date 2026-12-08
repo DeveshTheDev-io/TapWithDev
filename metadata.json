@@ -1,0 +1,6 @@
+{
+  "name": "TapwithDev",
+  "description": "Custom NFC review & multi-link smart cards with AI review assistance and real-time customer sentiment analytics. A sister brand of Cosmic Dev AI Agency.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
