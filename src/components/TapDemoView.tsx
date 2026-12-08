@@ -10,6 +10,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import type { CustomerReview, NfcCardConfig, SocialPlatformId } from '../types';
+import { safeParseJson } from '../lib/storage';
 
 interface TapDemoViewProps {
   cards: NfcCardConfig[];
@@ -90,11 +91,11 @@ export function TapDemoView({
           tone,
         }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to generate AI review draft.');
+      const parsed = await safeParseJson<{ draft: string }>(response);
+      if (!parsed.ok || !parsed.data?.draft) {
+        throw new Error(parsed.error || 'Failed to generate AI review draft.');
       }
-      setReviewText(data.draft);
+      setReviewText(parsed.data.draft);
       setAiAssisted(true);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to reach AI review assistant.');
@@ -138,11 +139,11 @@ export function TapDemoView({
           highlights: selectedHighlights,
         }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to analyze and submit review.');
+      const parsed = await safeParseJson<{ review: CustomerReview }>(response);
+      if (!parsed.ok || !parsed.data?.review) {
+        throw new Error(parsed.error || 'Failed to analyze and submit review.');
       }
-      const created = data.review as CustomerReview;
+      const created = parsed.data.review;
       setLastSubmitted(created);
       onReviewSubmitted(created);
       setReviewText('');

@@ -25,6 +25,7 @@ import type {
   TapEvent,
 } from '../types';
 import { FINISH_PRESETS, formatInr, formatShortDate } from '../constants';
+import { safeParseJson } from '../lib/storage';
 
 interface SentimentDashboardViewProps {
   cards: NfcCardConfig[];
@@ -182,13 +183,14 @@ export function SentimentDashboardView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           cardId: scope === 'active' ? activeCardId : undefined,
+          reviews: scopedReviews,
         }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to generate AI executive summary.');
+      const parsed = await safeParseJson<{ insights: ExecutiveInsights }>(response);
+      if (!parsed.ok || !parsed.data?.insights) {
+        throw new Error(parsed.error || 'Failed to generate AI executive summary.');
       }
-      setInsights(data.insights);
+      setInsights(parsed.data.insights);
     } catch (err) {
       setInsightsError(err instanceof Error ? err.message : 'Unable to generate AI briefing.');
     } finally {
@@ -211,11 +213,11 @@ export function SentimentDashboardView({
           sentimentLabel: review.sentiment.label,
         }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Could not draft owner reply.');
+      const parsed = await safeParseJson<{ reply: string }>(response);
+      if (!parsed.ok || !parsed.data?.reply) {
+        throw new Error(parsed.error || 'Could not draft owner reply.');
       }
-      setReplyDrafts((prev) => ({ ...prev, [review.id]: data.reply }));
+      setReplyDrafts((prev) => ({ ...prev, [review.id]: parsed.data!.reply }));
     } catch (err) {
       setReplyError(err instanceof Error ? err.message : 'Unable to generate reply.');
     } finally {
@@ -228,24 +230,37 @@ export function SentimentDashboardView({
     if (!ownerReply) return;
     setReplyError(null);
     setPublishingReplyId(reviewId);
+    const existing = reviews.find((r) => r.id === reviewId);
+    const fallbackUpdated: CustomerReview | null = existing
+      ? { ...existing, ownerReply, repliedAt: new Date().toISOString() }
+      : null;
+
     try {
       const response = await fetch(`/api/reviews/${reviewId}/reply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ownerReply }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to publish owner reply.');
+      const parsed = await safeParseJson<{ review: CustomerReview }>(response);
+      if (parsed.ok && parsed.data?.review && existing) {
+        onReviewUpdated({ ...existing, ...parsed.data.review });
+      } else if (fallbackUpdated) {
+        onReviewUpdated(fallbackUpdated);
       }
-      onReviewUpdated(data.review);
       setReplyDrafts((prev) => {
         const next = { ...prev };
         delete next[reviewId];
         return next;
       });
-    } catch (err) {
-      setReplyError(err instanceof Error ? err.message : 'Unable to publish reply.');
+    } catch {
+      if (fallbackUpdated) {
+        onReviewUpdated(fallbackUpdated);
+      }
+      setReplyDrafts((prev) => {
+        const next = { ...prev };
+        delete next[reviewId];
+        return next;
+      });
     } finally {
       setPublishingReplyId(null);
     }

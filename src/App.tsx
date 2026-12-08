@@ -9,6 +9,8 @@ import type {
   NfcCardConfig,
   SocialPlatformId,
 } from './types';
+import { calculateOrderPricing } from './types';
+import { hydrateMergedState, safeParseJson, saveLocalState } from './lib/storage';
 import { LandingAndBuilder } from './components/LandingAndBuilder';
 import { TapDemoView } from './components/TapDemoView';
 import { SentimentDashboardView } from './components/SentimentDashboardView';
@@ -30,26 +32,36 @@ export default function App() {
   const [state, setState] = useState<AppStatePayload | null>(null);
   const [activeCardId, setActiveCardId] = useState<string>('');
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const updateStateAndPersist = (updater: (prev: AppStatePayload) => AppStatePayload) => {
+    setState((prev) => {
+      if (!prev) return prev;
+      const next = updater(prev);
+      saveLocalState(next);
+      return next;
+    });
+  };
 
   const fetchState = async () => {
     setLoading(true);
-    setLoadError(null);
+    let serverData: AppStatePayload | null = null;
     try {
       const response = await fetch('/api/state');
-      if (!response.ok) {
-        throw new Error('Could not connect to TapwithDev backend service.');
+      const parsed = await safeParseJson<AppStatePayload>(response);
+      if (parsed.ok && parsed.data && Array.isArray(parsed.data.cards)) {
+        serverData = parsed.data;
       }
-      const data = (await response.json()) as AppStatePayload;
-      setState(data);
-      if (data.cards.length > 0) {
-        setActiveCardId((prev) => prev || data.cards[0].id);
-      }
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Unable to load application data.');
-    } finally {
-      setLoading(false);
+    } catch {
+      // Gracefully fall back to localStorage / seed state when backend is unavailable.
     }
+
+    const hydrated = hydrateMergedState(serverData);
+    saveLocalState(hydrated);
+    setState(hydrated);
+    if (hydrated.cards.length > 0) {
+      setActiveCardId((prev) => prev || hydrated.cards[0].id);
+    }
+    setLoading(false);
   };
 
   useEffect(() => {
@@ -75,18 +87,31 @@ export default function App() {
   };
 
   const handleSaveCard = async (card: NfcCardConfig) => {
-    const response = await fetch('/api/cards', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(card),
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      throw new Error(data.error || 'Failed to save NFC card profile.');
+    let saved: NfcCardConfig = {
+      ...card,
+      updatedAt: new Date().toISOString(),
+    };
+
+    try {
+      const response = await fetch('/api/cards', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(card),
+      });
+      const parsed = await safeParseJson<{ card: NfcCardConfig }>(response);
+      if (parsed.ok && parsed.data?.card) {
+        saved = parsed.data.card;
+      } else if (parsed.status === 400 && parsed.error) {
+        throw new Error(parsed.error);
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('required')) {
+        throw err;
+      }
+      // Keep client-side save resilient when offline or on static hosting.
     }
-    const saved = data.card as NfcCardConfig;
-    setState((prev) => {
-      if (!prev) return prev;
+
+    updateStateAndPersist((prev) => {
       const exists = prev.cards.some((c) => c.id === saved.id);
       const cards = exists
         ? prev.cards.map((c) => (c.id === saved.id ? saved : c))
@@ -114,20 +139,67 @@ export default function App() {
     shippingCity: string;
     designNotes: string;
   }): Promise<CardOrder> => {
-    const response = await fetch('/api/orders', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      throw new Error(data.error || 'Failed to place NFC card order.');
-    }
-    const order = data.order as CardOrder;
-    const savedCard = data.card as NfcCardConfig;
+    const now = new Date().toISOString();
+    const enabledLinks = payload.extraLinks.filter((l) => l.enabled);
 
-    setState((prev) => {
-      if (!prev) return prev;
+    let order: CardOrder = {
+      id: `ord_twd_${Math.floor(1050 + Math.random() * 8900)}`,
+      cardId: payload.cardId,
+      businessName: payload.businessName,
+      contactName: payload.contactName,
+      contactEmail: payload.contactEmail,
+      contactPhone: payload.contactPhone,
+      shippingCity: payload.shippingCity || 'India',
+      finish: payload.finish,
+      quantity: payload.quantity,
+      extraLinks: enabledLinks,
+      premiumUpgrade: payload.premiumUpgrade,
+      designNotes: payload.designNotes,
+      pricing: calculateOrderPricing(enabledLinks.length, payload.quantity, payload.premiumUpgrade),
+      status: payload.premiumUpgrade ? 'In Design' : 'Confirmed',
+      createdAt: now,
+    };
+
+    let savedCard: NfcCardConfig = {
+      id: payload.cardId,
+      slug:
+        payload.businessName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '') || 'tapwithdev-card',
+      businessName: payload.businessName,
+      category: payload.category,
+      tagline: payload.tagline,
+      googleReviewUrl: payload.googleReviewUrl,
+      finish: payload.finish,
+      accentColor: payload.accentColor,
+      extraLinks: payload.extraLinks,
+      premiumUpgrade: payload.premiumUpgrade,
+      aiReviewAssistantEnabled: payload.aiReviewAssistantEnabled,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    try {
+      const response = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const parsed = await safeParseJson<{ order: CardOrder; card: NfcCardConfig }>(response);
+      if (parsed.ok && parsed.data?.order && parsed.data?.card) {
+        order = parsed.data.order;
+        savedCard = parsed.data.card;
+      } else if (parsed.status === 400 && parsed.error) {
+        throw new Error(parsed.error);
+      }
+    } catch (err) {
+      if (err instanceof Error && (err.message.includes('required') || err.message.includes('email'))) {
+        throw err;
+      }
+    }
+
+    updateStateAndPersist((prev) => {
       const exists = prev.cards.some((c) => c.id === savedCard.id);
       const cards = exists
         ? prev.cards.map((c) => (c.id === savedCard.id ? savedCard : c))
@@ -143,51 +215,52 @@ export default function App() {
   };
 
   const handleRecordTap = async (cardId: string, channel: 'review' | SocialPlatformId) => {
+    let event = {
+      id: `tap_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      cardId,
+      channel,
+      timestamp: new Date().toISOString(),
+    };
     try {
       const response = await fetch('/api/taps', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cardId, channel }),
       });
-      if (!response.ok) return;
-      const data = await response.json();
-      setState((prev) =>
-        prev ? { ...prev, tapEvents: [data.event, ...prev.tapEvents] } : prev
-      );
+      const parsed = await safeParseJson<{ event: typeof event }>(response);
+      if (parsed.ok && parsed.data?.event) {
+        event = parsed.data.event;
+      }
     } catch {
-      // Ignore non-blocking telemetry failure
+      // Non-blocking telemetry fallback
     }
+    updateStateAndPersist((prev) => ({
+      ...prev,
+      tapEvents: [event, ...prev.tapEvents].slice(0, 500),
+    }));
   };
 
   const handleReviewSubmitted = (review: CustomerReview) => {
-    setState((prev) =>
-      prev
-        ? {
-            ...prev,
-            reviews: [review, ...prev.reviews],
-            tapEvents: [
-              {
-                id: `tap_local_${Date.now()}`,
-                cardId: review.cardId,
-                channel: 'review',
-                timestamp: review.createdAt,
-              },
-              ...prev.tapEvents,
-            ],
-          }
-        : prev
-    );
+    updateStateAndPersist((prev) => ({
+      ...prev,
+      reviews: [review, ...prev.reviews],
+      tapEvents: [
+        {
+          id: `tap_local_${Date.now()}`,
+          cardId: review.cardId,
+          channel: 'review' as const,
+          timestamp: review.createdAt,
+        },
+        ...prev.tapEvents,
+      ].slice(0, 500),
+    }));
   };
 
   const handleReviewUpdated = (updated: CustomerReview) => {
-    setState((prev) =>
-      prev
-        ? {
-            ...prev,
-            reviews: prev.reviews.map((r) => (r.id === updated.id ? updated : r)),
-          }
-        : prev
-    );
+    updateStateAndPersist((prev) => ({
+      ...prev,
+      reviews: prev.reviews.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)),
+    }));
   };
 
   const activeCard =
@@ -290,23 +363,7 @@ export default function App() {
           </div>
         )}
 
-        {!loading && loadError && (
-          <div className="max-w-xl mx-auto px-6 py-24 text-center space-y-4">
-            <h2 className="font-display text-2xl font-semibold text-zinc-950">
-              Unable to load TapwithDev workspace
-            </h2>
-            <p className="text-sm text-zinc-600">{loadError}</p>
-            <button
-              type="button"
-              onClick={fetchState}
-              className="px-5 py-2.5 text-sm font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors"
-            >
-              Retry Connection
-            </button>
-          </div>
-        )}
-
-        {!loading && !loadError && state && activeCard && (
+        {!loading && state && activeCard && (
           <>
             {view === 'builder' && (
               <LandingAndBuilder
