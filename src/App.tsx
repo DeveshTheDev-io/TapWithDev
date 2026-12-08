@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { Lock, Menu, X } from 'lucide-react';
 import type {
   AppStatePayload,
   CardFinish,
   CardOrder,
+  CardServiceItem,
   CustomerReview,
   ExtraLink,
+  HardwareFormFactor,
   NfcCardConfig,
   SocialPlatformId,
 } from './types';
@@ -14,15 +16,14 @@ import { hydrateMergedState, safeParseJson, saveLocalState } from './lib/storage
 import { LandingAndBuilder } from './components/LandingAndBuilder';
 import { TapDemoView } from './components/TapDemoView';
 import { SentimentDashboardView } from './components/SentimentDashboardView';
-import { ArchitectureView } from './components/ArchitectureView';
+import { AdminPanelView } from './components/AdminPanelView';
 
-type AppView = 'builder' | 'tap-demo' | 'dashboard' | 'architecture';
+type AppView = 'builder' | 'tap-demo' | 'dashboard' | 'admin';
 
-const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
+const NAV_ITEMS: Array<{ id: Exclude<AppView, 'admin'>; label: string }> = [
   { id: 'builder', label: 'Card Builder' },
   { id: 'tap-demo', label: 'Tap Demo' },
   { id: 'dashboard', label: 'Dashboard' },
-  { id: 'architecture', label: 'Architecture' },
 ];
 
 export default function App() {
@@ -42,8 +43,10 @@ export default function App() {
     });
   };
 
-  const fetchState = async () => {
-    setLoading(true);
+  const fetchState = async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     let serverData: AppStatePayload | null = null;
     try {
       const response = await fetch('/api/state');
@@ -61,7 +64,9 @@ export default function App() {
     if (hydrated.cards.length > 0) {
       setActiveCardId((prev) => prev || hydrated.cards[0].id);
     }
-    setLoading(false);
+    if (!silent) {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -126,10 +131,16 @@ export default function App() {
     businessName: string;
     category: string;
     tagline: string;
+    aboutBio?: string;
+    cardPhone?: string;
+    cardEmail?: string;
+    location?: string;
     googleReviewUrl: string;
+    hardwareType?: HardwareFormFactor;
     finish: CardFinish;
     accentColor: string;
     extraLinks: ExtraLink[];
+    services?: CardServiceItem[];
     premiumUpgrade: boolean;
     aiReviewAssistantEnabled: boolean;
     quantity: number;
@@ -141,6 +152,7 @@ export default function App() {
   }): Promise<CardOrder> => {
     const now = new Date().toISOString();
     const enabledLinks = payload.extraLinks.filter((l) => l.enabled);
+    const hardwareType = payload.hardwareType ?? 'review-card';
 
     let order: CardOrder = {
       id: `ord_twd_${Math.floor(1050 + Math.random() * 8900)}`,
@@ -150,12 +162,18 @@ export default function App() {
       contactEmail: payload.contactEmail,
       contactPhone: payload.contactPhone,
       shippingCity: payload.shippingCity || 'India',
+      hardwareType,
       finish: payload.finish,
       quantity: payload.quantity,
       extraLinks: enabledLinks,
       premiumUpgrade: payload.premiumUpgrade,
       designNotes: payload.designNotes,
-      pricing: calculateOrderPricing(enabledLinks.length, payload.quantity, payload.premiumUpgrade),
+      pricing: calculateOrderPricing(
+        enabledLinks.length,
+        payload.quantity,
+        payload.premiumUpgrade,
+        hardwareType
+      ),
       status: payload.premiumUpgrade ? 'In Design' : 'Confirmed',
       createdAt: now,
     };
@@ -170,10 +188,16 @@ export default function App() {
       businessName: payload.businessName,
       category: payload.category,
       tagline: payload.tagline,
+      aboutBio: payload.aboutBio,
+      contactPhone: payload.cardPhone,
+      contactEmail: payload.cardEmail,
+      location: payload.location,
       googleReviewUrl: payload.googleReviewUrl,
+      hardwareType,
       finish: payload.finish,
       accentColor: payload.accentColor,
       extraLinks: payload.extraLinks,
+      services: payload.services,
       premiumUpgrade: payload.premiumUpgrade,
       aiReviewAssistantEnabled: payload.aiReviewAssistantEnabled,
       createdAt: now,
@@ -373,7 +397,6 @@ export default function App() {
                 onPlaceOrder={handlePlaceOrder}
                 onOpenTapDemo={() => navigateTo('tap-demo')}
                 onOpenDashboard={() => navigateTo('dashboard')}
-                onOpenArchitecture={() => navigateTo('architecture')}
               />
             )}
 
@@ -401,7 +424,12 @@ export default function App() {
               />
             )}
 
-            {view === 'architecture' && <ArchitectureView />}
+            {view === 'admin' && (
+              <AdminPanelView
+                onBackToSite={() => navigateTo('builder')}
+                onOrdersChanged={() => fetchState(true)}
+              />
+            )}
           </>
         )}
       </main>
@@ -414,7 +442,7 @@ export default function App() {
               TapwithDev
             </p>
             <p className="mt-1 text-xs text-zinc-500">
-              Sister brand of Cosmic Dev AI Agency · Smart NFC Review Cards & AI Sentiment Analytics
+              Smart NFC Business Cards, Review Standees & AI Sentiment Analytics
             </p>
           </div>
 
@@ -429,6 +457,17 @@ export default function App() {
                 {item.label}
               </button>
             ))}
+            {/* Discreet hidden admin portal trigger */}
+            <button
+              type="button"
+              onClick={() => navigateTo('admin')}
+              aria-label="Admin Console"
+              title="Admin Console"
+              className="inline-flex items-center gap-1 text-[11px] text-zinc-300 hover:text-zinc-500 transition-colors whitespace-nowrap"
+            >
+              <Lock className="w-3 h-3" />
+              <span>·</span>
+            </button>
           </div>
         </div>
       </footer>

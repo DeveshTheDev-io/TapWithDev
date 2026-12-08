@@ -2,31 +2,36 @@ import { useState, type FormEvent } from 'react';
 import {
   ArrowRight,
   Check,
-  ExternalLink,
+  MonitorSmartphone,
   Minus,
   Plus,
+  Search,
   ShieldCheck,
-  Sliders,
   Smartphone,
+  Trash2,
 } from 'lucide-react';
 import type {
   CardFinish,
   CardOrder,
+  CardServiceItem,
   ExtraLink,
+  HardwareFormFactor,
   NfcCardConfig,
   SocialPlatformId,
 } from '../types';
 import { calculateOrderPricing, PRICING_CONSTANTS } from '../types';
 import {
-  ACCENT_SWATCHES,
   BUSINESS_CATEGORIES,
   EXTRA_LINK_CATALOG,
-  FINISH_PRESETS,
   formatInr,
   GENERATED_IMAGES,
+  HARDWARE_CATALOG,
+  type PlatformOption,
 } from '../constants';
 import { MediaFrame } from './MediaFrame';
 import { NfcCardPreview } from './NfcCardPreview';
+import { PlatformIcon } from './PlatformIcon';
+import { PlatformShowcase } from './PlatformShowcase';
 
 interface LandingAndBuilderProps {
   activeCard: NfcCardConfig;
@@ -36,10 +41,16 @@ interface LandingAndBuilderProps {
     businessName: string;
     category: string;
     tagline: string;
+    aboutBio?: string;
+    cardPhone?: string;
+    cardEmail?: string;
+    location?: string;
     googleReviewUrl: string;
+    hardwareType?: HardwareFormFactor;
     finish: CardFinish;
     accentColor: string;
     extraLinks: ExtraLink[];
+    services?: CardServiceItem[];
     premiumUpgrade: boolean;
     aiReviewAssistantEnabled: boolean;
     quantity: number;
@@ -51,7 +62,6 @@ interface LandingAndBuilderProps {
   }) => Promise<CardOrder>;
   onOpenTapDemo: () => void;
   onOpenDashboard: () => void;
-  onOpenArchitecture: () => void;
 }
 
 export function LandingAndBuilder({
@@ -60,20 +70,30 @@ export function LandingAndBuilder({
   onPlaceOrder,
   onOpenTapDemo,
   onOpenDashboard,
-  onOpenArchitecture,
 }: LandingAndBuilderProps) {
   const [businessName, setBusinessName] = useState(activeCard.businessName);
   const [category, setCategory] = useState(activeCard.category);
   const [tagline, setTagline] = useState(activeCard.tagline);
+  const [aboutBio, setAboutBio] = useState(activeCard.aboutBio ?? '');
+  const [cardPhone, setCardPhone] = useState(activeCard.contactPhone ?? '');
+  const [cardEmail, setCardEmail] = useState(activeCard.contactEmail ?? '');
+  const [location, setLocation] = useState(activeCard.location ?? '');
   const [googleReviewUrl, setGoogleReviewUrl] = useState(activeCard.googleReviewUrl);
-  const [finish, setFinish] = useState<CardFinish>(activeCard.finish);
-  const [accentColor, setAccentColor] = useState(activeCard.accentColor);
+  const [hardwareType, setHardwareType] = useState<HardwareFormFactor>(
+    activeCard.hardwareType ?? 'review-card'
+  );
+  const finish: CardFinish = activeCard.finish ?? 'obsidian-metal';
+  const accentColor = activeCard.accentColor || '#1D4ED8';
   const [extraLinks, setExtraLinks] = useState<ExtraLink[]>(activeCard.extraLinks);
+  const [services, setServices] = useState<CardServiceItem[]>(activeCard.services ?? []);
   const [premiumUpgrade, setPremiumUpgrade] = useState(activeCard.premiumUpgrade);
   const [aiReviewAssistantEnabled, setAiReviewAssistantEnabled] = useState(
     activeCard.aiReviewAssistantEnabled
   );
   const [quantity, setQuantity] = useState(1);
+  const [platformCategoryFilter, setPlatformCategoryFilter] =
+    useState<'All' | PlatformOption['category']>('All');
+  const [platformSearch, setPlatformSearch] = useState('');
 
   // Order form state
   const [showOrderForm, setShowOrderForm] = useState(false);
@@ -90,7 +110,25 @@ export function LandingAndBuilder({
   const [confirmedOrder, setConfirmedOrder] = useState<CardOrder | null>(null);
 
   const enabledLinks = extraLinks.filter((l) => l.enabled);
-  const pricing = calculateOrderPricing(enabledLinks.length, quantity, premiumUpgrade);
+  const selectedPlatformSet = new Set(enabledLinks.map((l) => l.platform));
+  const filteredCatalog = EXTRA_LINK_CATALOG.filter((item) => {
+    const matchesCategory =
+      platformCategoryFilter === 'All' || item.category === platformCategoryFilter;
+    const q = platformSearch.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      item.defaultLabel.toLowerCase().includes(q) ||
+      item.category.toLowerCase().includes(q);
+    return matchesCategory && matchesSearch;
+  });
+  const selectedHardware =
+    HARDWARE_CATALOG.find((h) => h.id === hardwareType) ?? HARDWARE_CATALOG[1];
+  const pricing = calculateOrderPricing(
+    enabledLinks.length,
+    quantity,
+    premiumUpgrade,
+    hardwareType
+  );
 
   const slug =
     businessName
@@ -125,10 +163,64 @@ export function LandingAndBuilder({
     ]);
   };
 
+  const applyPlatformPreset = (platforms: SocialPlatformId[]) => {
+    const wanted = new Set(platforms);
+    setExtraLinks((prev) => {
+      const updated = prev.map((item) => ({
+        ...item,
+        enabled: wanted.has(item.platform),
+      }));
+      const existingSet = new Set(updated.map((item) => item.platform));
+      const additions: ExtraLink[] = [];
+      platforms.forEach((platform, idx) => {
+        if (!existingSet.has(platform)) {
+          const preset = EXTRA_LINK_CATALOG.find((c) => c.platform === platform);
+          if (preset) {
+            additions.push({
+              id: `lnk_${platform}_${Date.now()}_${idx}`,
+              platform,
+              label: preset.defaultLabel,
+              url: preset.placeholderUrl,
+              enabled: true,
+            });
+          }
+        }
+      });
+      return [...updated, ...additions];
+    });
+  };
+
   const updateLinkField = (id: string, field: 'label' | 'url', value: string) => {
     setExtraLinks((prev) =>
       prev.map((item) => (item.id === id ? { ...item, [field]: value } : item))
     );
+  };
+
+  const addServiceItem = () => {
+    setServices((prev) => [
+      ...prev,
+      {
+        id: `srv_${Date.now()}`,
+        title: 'Custom NFC Card / Service',
+        description: 'Describe what customers get when they tap or enquire.',
+        priceLabel: '₹999',
+        category: 'Service',
+      },
+    ]);
+  };
+
+  const updateServiceField = (
+    id: string,
+    field: keyof Omit<CardServiceItem, 'id'>,
+    value: string
+  ) => {
+    setServices((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, [field]: value } : item))
+    );
+  };
+
+  const removeServiceItem = (id: string) => {
+    setServices((prev) => prev.filter((item) => item.id !== id));
   };
 
   const handleSaveAndPreview = async () => {
@@ -146,10 +238,16 @@ export function LandingAndBuilder({
         businessName: businessName.trim(),
         category,
         tagline: tagline.trim(),
+        aboutBio: aboutBio.trim() || undefined,
+        contactPhone: cardPhone.trim() || undefined,
+        contactEmail: cardEmail.trim() || undefined,
+        location: location.trim() || undefined,
         googleReviewUrl: googleReviewUrl.trim(),
+        hardwareType,
         finish,
         accentColor,
         extraLinks,
+        services: services.filter((s) => s.title.trim()),
         premiumUpgrade,
         aiReviewAssistantEnabled,
         updatedAt: new Date().toISOString(),
@@ -180,10 +278,16 @@ export function LandingAndBuilder({
         businessName: businessName.trim(),
         category,
         tagline: tagline.trim(),
+        aboutBio: aboutBio.trim() || undefined,
+        cardPhone: cardPhone.trim() || undefined,
+        cardEmail: cardEmail.trim() || undefined,
+        location: location.trim() || undefined,
         googleReviewUrl: googleReviewUrl.trim(),
+        hardwareType,
         finish,
         accentColor,
         extraLinks,
+        services: services.filter((s) => s.title.trim()),
         premiumUpgrade,
         aiReviewAssistantEnabled,
         quantity,
@@ -216,7 +320,7 @@ export function LandingAndBuilder({
           <div className="lg:col-span-6 flex flex-col justify-between py-2">
             <div>
               <p className="text-xs font-medium text-zinc-500">
-                TapwithDev Hardware & AI Reputation · Sister Brand of Cosmic Dev AI Agency
+                TapwithDev Smart NFC Hardware & Digital Identity Platform
               </p>
               <h1
                 className="mt-4 font-display font-semibold tracking-tight text-zinc-950 leading-[1.06]"
@@ -299,7 +403,7 @@ export function LandingAndBuilder({
         </div>
       </section>
 
-      {/* Capabilities & Service Architecture */}
+      {/* Capabilities & Hardware Lineup */}
       <section className="border-t border-zinc-200 bg-white py-16 lg:py-24">
         <div className="max-w-7xl mx-auto px-6 lg:px-8">
           <div className="max-w-2xl">
@@ -313,18 +417,18 @@ export function LandingAndBuilder({
             <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-6">
               <div className="p-6 rounded-xl border border-zinc-200 bg-[#FAFAFA] flex flex-col justify-between">
                 <div>
-                  <p className="text-xs font-mono text-zinc-500">01 · Core Offering</p>
+                  <p className="text-xs font-mono text-zinc-500">01 · Digital Visiting Card</p>
                   <h3 className="mt-3 font-display text-xl font-semibold text-zinc-950">
-                    Review-Only NFC Card
+                    NFC Digital Business Card
                   </h3>
                   <p className="mt-2 text-sm text-zinc-600 leading-relaxed">
-                    Direct tap-to-review flow encoded onto a durable contactless card. Includes AI
-                    drafting prompts so customers finish reviews effortlessly at checkout.
+                    Smart contactless business card with one-tap Save Contact (vCard), Call,
+                    WhatsApp, Email, service catalog, and endless digital sharing.
                   </p>
                 </div>
                 <div className="mt-6 pt-4 border-t border-zinc-200 flex items-baseline justify-between">
                   <span className="font-mono text-lg font-semibold text-zinc-950 tabular-nums">
-                    {formatInr(PRICING_CONSTANTS.BASE_REVIEW_CARD_INR)}
+                    {formatInr(2000)}
                   </span>
                   <span className="text-xs text-zinc-500">One-time per card</span>
                 </div>
@@ -332,55 +436,57 @@ export function LandingAndBuilder({
 
               <div className="p-6 rounded-xl border border-zinc-200 bg-[#FAFAFA] flex flex-col justify-between">
                 <div>
-                  <p className="text-xs font-mono text-zinc-500">02 · Expanded Reach</p>
+                  <p className="text-xs font-mono text-zinc-500">02 · Reputation & AI</p>
                   <h3 className="mt-3 font-display text-xl font-semibold text-zinc-950">
-                    Modular Extra Social Links
+                    Google Review NFC Card
                   </h3>
                   <p className="mt-2 text-sm text-zinc-600 leading-relaxed">
-                    Attach Instagram, YouTube, WhatsApp, official website, X (Twitter), Facebook,
-                    digital menus, or UPI pay links directly to the same NFC card.
+                    Direct tap-to-review flow encoded onto a durable contactless card with AI
+                    drafting prompts and instant multi-device preview support.
                   </p>
                 </div>
                 <div className="mt-6 pt-4 border-t border-zinc-200 flex items-baseline justify-between">
                   <span className="font-mono text-lg font-semibold text-zinc-950 tabular-nums">
-                    +{formatInr(PRICING_CONSTANTS.EXTRA_LINK_INR)}
+                    {formatInr(PRICING_CONSTANTS.BASE_REVIEW_CARD_INR)}
                   </span>
-                  <span className="text-xs text-zinc-500">Per extra link attached</span>
+                  <span className="text-xs text-zinc-500">AI assistant included</span>
                 </div>
               </div>
 
               <div className="p-6 rounded-xl border border-zinc-200 bg-[#FAFAFA] flex flex-col justify-between">
                 <div>
-                  <p className="text-xs font-mono text-zinc-500">03 · Real-Time Intelligence</p>
+                  <p className="text-xs font-mono text-zinc-500">03 · Countertop & Combo</p>
                   <h3 className="mt-3 font-display text-xl font-semibold text-zinc-950">
-                    AI Sentiment Dashboard
+                    NFC Standees & 2+1 Combo Pack
                   </h3>
                   <p className="mt-2 text-sm text-zinc-600 leading-relaxed">
-                    Every submitted review is scored instantly for polarity, customer emotion,
-                    operational topics, and urgency, with one-click AI reply suggestions.
+                    All-in-one tabletop NFC standees and 2+1 bundles (2 NFC Cards + 1 Standee) for
+                    reviews, menus, UPI pay, and social channels at reception.
                   </p>
                 </div>
                 <div className="mt-6 pt-4 border-t border-zinc-200 flex items-center justify-between">
-                  <span className="text-xs font-medium text-zinc-700">Included with every card</span>
+                  <span className="font-mono text-sm font-semibold text-zinc-950 tabular-nums">
+                    {formatInr(2500)} / {formatInr(4500)}
+                  </span>
                   <button
                     type="button"
                     onClick={onOpenDashboard}
                     className="text-xs font-medium text-[#1D4ED8] hover:underline whitespace-nowrap"
                   >
-                    Open Dashboard
+                    Preview Screens
                   </button>
                 </div>
               </div>
 
               <div className="p-6 rounded-xl border border-zinc-900 bg-zinc-950 text-white flex flex-col justify-between">
                 <div>
-                  <p className="text-xs font-mono text-zinc-400">04 · Premium Upgrade</p>
+                  <p className="text-xs font-mono text-zinc-400">04 · Custom Printing & Care</p>
                   <h3 className="mt-3 font-display text-xl font-semibold text-white">
-                    TapwithDev Premium Care
+                    Custom Shapes, Branding & 24/7 Care
                   </h3>
                   <p className="mt-2 text-sm text-zinc-300 leading-relaxed">
-                    Dedicated brand artwork customization by Cosmic Dev designers, priority NFC
-                    re-encoding, and 24/7 technical assistance for multi-branch setups.
+                    Custom NFC shapes, tags, and laser engraving manufactured under one roof by
+                    TapwithDev designers, plus priority re-encoding and 24/7 SLA.
                   </p>
                 </div>
                 <div className="mt-6 pt-4 border-t border-zinc-800 flex items-baseline justify-between">
@@ -410,6 +516,14 @@ export function LandingAndBuilder({
         </div>
       </section>
 
+      {/* Interactive 43+ Platform & Pill Showcase */}
+      <PlatformShowcase
+        selectedPlatforms={selectedPlatformSet}
+        onTogglePlatform={togglePlatform}
+        onApplyPreset={applyPlatformPreset}
+        onJumpToStudio={scrollToConfigurator}
+      />
+
       {/* No-Code Card Configurator & Live Quote Engine */}
       <section id="configurator" className="border-t border-zinc-200 bg-[#FAFAFA] py-16 lg:py-24">
         <div className="max-w-7xl mx-auto px-6 lg:px-8">
@@ -420,17 +534,17 @@ export function LandingAndBuilder({
                 Customize your NFC card and calculate exact pricing.
               </h2>
               <p className="mt-3 text-sm lg:text-base text-zinc-600">
-                Set your business details, pick a hardware finish, toggle any social or web links
-                you need at ₹1,000 each, and test the live customer tap flow immediately.
+                Set your business details, pick your NFC hardware kit, toggle any social or web
+                links you need at ₹1,000 each, and test the live customer tap flow immediately.
               </p>
             </div>
             <button
               type="button"
-              onClick={onOpenArchitecture}
+              onClick={onOpenDashboard}
               className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 hover:text-zinc-950 px-3.5 py-2 rounded-lg border border-zinc-200 bg-white whitespace-nowrap shrink-0 self-start md:self-auto"
             >
-              <Sliders className="w-3.5 h-3.5" />
-              View Technical Architecture
+              <MonitorSmartphone className="w-3.5 h-3.5" />
+              Preview Phone, Tablet, Mac & Laptop
             </button>
           </div>
 
@@ -519,6 +633,74 @@ export function LandingAndBuilder({
                   />
                 </div>
 
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label
+                      htmlFor="cfg-phone"
+                      className="block text-xs font-medium text-zinc-700 mb-1.5"
+                    >
+                      Direct Call / WhatsApp
+                    </label>
+                    <input
+                      id="cfg-phone"
+                      type="tel"
+                      value={cardPhone}
+                      onChange={(e) => setCardPhone(e.target.value)}
+                      placeholder="+91 98200 44510"
+                      className="w-full px-3.5 py-2.5 text-sm text-zinc-950 bg-white border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="cfg-email"
+                      className="block text-xs font-medium text-zinc-700 mb-1.5"
+                    >
+                      vCard Business Email
+                    </label>
+                    <input
+                      id="cfg-email"
+                      type="email"
+                      value={cardEmail}
+                      onChange={(e) => setCardEmail(e.target.value)}
+                      placeholder="hello@yourbusiness.in"
+                      className="w-full px-3.5 py-2.5 text-sm text-zinc-950 bg-white border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="cfg-location"
+                      className="block text-xs font-medium text-zinc-700 mb-1.5"
+                    >
+                      City / Studio Address
+                    </label>
+                    <input
+                      id="cfg-location"
+                      type="text"
+                      value={location}
+                      onChange={(e) => setLocation(e.target.value)}
+                      placeholder="Indiranagar, Bengaluru"
+                      className="w-full px-3.5 py-2.5 text-sm text-zinc-950 bg-white border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="cfg-bio"
+                    className="block text-xs font-medium text-zinc-700 mb-1.5"
+                  >
+                    About Business (Displayed on Digital Card Hub)
+                  </label>
+                  <textarea
+                    id="cfg-bio"
+                    rows={2}
+                    value={aboutBio}
+                    onChange={(e) => setAboutBio(e.target.value)}
+                    placeholder="Briefly describe your NFC services, products, or customer promise..."
+                    className="w-full px-3.5 py-2 text-sm text-zinc-950 bg-white border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                  />
+                </div>
+
                 <label className="flex items-start gap-3 pt-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -538,81 +720,49 @@ export function LandingAndBuilder({
                 </label>
               </div>
 
-              {/* Step 2: Material Finish & Accent */}
+              {/* Step 2: Select NFC Hardware Kit */}
               <div className="p-6 sm:p-7 rounded-xl border border-zinc-200 bg-white space-y-5">
                 <h3 className="font-display text-lg font-semibold text-zinc-950">
-                  2. Hardware Finish & Brand Accent
+                  2. Select NFC Hardware Kit
                 </h3>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {FINISH_PRESETS.map((preset) => {
-                    const selected = finish === preset.id;
+                  {HARDWARE_CATALOG.map((hw) => {
+                    const selected = hardwareType === hw.id;
                     return (
                       <button
-                        key={preset.id}
+                        key={hw.id}
                         type="button"
-                        onClick={() => setFinish(preset.id)}
-                        className={`flex items-center gap-3.5 p-3.5 rounded-lg border text-left transition-colors ${
+                        onClick={() => setHardwareType(hw.id)}
+                        className={`p-3.5 rounded-lg border text-left transition-colors ${
                           selected
                             ? 'border-[#1D4ED8] bg-[#1D4ED8]/[0.04]'
                             : 'border-zinc-200 bg-white hover:border-zinc-300'
                         }`}
                       >
-                        <span
-                          className="w-8 h-8 rounded-md border border-black/15 shrink-0"
-                          style={{ backgroundColor: preset.swatchHex }}
-                          aria-hidden="true"
-                        />
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-zinc-950 truncate">
-                            {preset.name}
-                          </p>
-                          <p className="text-xs text-zinc-500 truncate">{preset.material}</p>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-medium text-zinc-950 truncate">{hw.name}</p>
+                          <span className="font-mono text-xs font-semibold text-zinc-900 tabular-nums shrink-0">
+                            {formatInr(hw.priceInr)}
+                          </span>
                         </div>
+                        <p className="mt-1 text-xs text-zinc-500 line-clamp-2">{hw.description}</p>
                       </button>
                     );
                   })}
-                </div>
-
-                <div className="pt-2">
-                  <p className="text-xs font-medium text-zinc-700 mb-2">Card & Tap Page Accent</p>
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    {ACCENT_SWATCHES.map((swatch) => {
-                      const active = accentColor === swatch.hex;
-                      return (
-                        <button
-                          key={swatch.hex}
-                          type="button"
-                          onClick={() => setAccentColor(swatch.hex)}
-                          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                            active
-                              ? 'border-zinc-950 bg-zinc-950 text-white'
-                              : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300'
-                          }`}
-                        >
-                          <span
-                            className="w-3 h-3 rounded-sm shrink-0"
-                            style={{ backgroundColor: swatch.hex }}
-                            aria-hidden="true"
-                          />
-                          {swatch.name}
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
               </div>
 
               {/* Step 3: Modular Extra Links (+₹1,000 each) */}
               <div className="p-6 sm:p-7 rounded-xl border border-zinc-200 bg-white space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="font-display text-lg font-semibold text-zinc-950">
                       3. Attach Extra Platform Links
                     </h3>
                     <p className="text-xs text-zinc-500 mt-0.5">
-                      Optional add-ons for expanded reach. Leave all unchecked for a ₹2,000
-                      review-only card.
+                      Pick from 43+ social, commerce, payment, doc, and travel platforms with
+                      branded icons.
                     </p>
                   </div>
                   <span className="text-xs font-mono font-medium text-zinc-900 tabular-nums">
@@ -620,25 +770,68 @@ export function LandingAndBuilder({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  {EXTRA_LINK_CATALOG.map((item) => {
+                {/* Search & Category Tabs */}
+                <div className="space-y-3">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="search"
+                      value={platformSearch}
+                      onChange={(e) => setPlatformSearch(e.target.value)}
+                      placeholder="Search platforms (e.g. WhatsApp, Flipkart, Amazon, PayPal, PDF, IndiaMart)..."
+                      className="w-full pl-8 pr-3 py-2 text-xs text-zinc-900 bg-[#FAFAFA] border border-zinc-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        'All',
+                        'Contact & Social',
+                        'Commerce & Marketplaces',
+                        'Payments',
+                        'Docs & Location',
+                        'Tech & Creative',
+                        'Travel & Reviews',
+                      ] as const
+                    ).map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setPlatformCategoryFilter(cat)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                          platformCategoryFilter === cat
+                            ? 'bg-zinc-950 text-white border-zinc-950'
+                            : 'bg-[#FAFAFA] text-zinc-700 border-zinc-200 hover:border-zinc-300'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-72 overflow-y-auto pr-1">
+                  {filteredCatalog.map((item) => {
                     const active = isPlatformAdded(item.platform);
                     return (
                       <button
                         key={item.platform}
                         type="button"
                         onClick={() => togglePlatform(item.platform)}
-                        className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg border text-left text-xs font-medium transition-colors ${
+                        className={`flex items-center justify-between gap-2 px-3 py-2 rounded-full border text-left text-xs font-medium transition-all ${
                           active
-                            ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                            : 'border-zinc-200 bg-[#FAFAFA] text-zinc-800 hover:border-zinc-300'
+                            ? 'border-[#1D4ED8] bg-blue-50 text-[#1D4ED8] ring-1 ring-[#1D4ED8]/20'
+                            : 'border-zinc-200 bg-gradient-to-b from-white to-zinc-100/80 text-zinc-900 hover:border-zinc-300'
                         }`}
                       >
-                        <span className="truncate">{item.defaultLabel}</span>
+                        <span className="flex items-center gap-2 min-w-0">
+                          <PlatformIcon platform={item.platform} className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{item.defaultLabel}</span>
+                        </span>
                         {active ? (
                           <Check className="w-3.5 h-3.5 shrink-0" />
                         ) : (
-                          <Plus className="w-3.5 h-3.5 shrink-0 opacity-60" />
+                          <Plus className="w-3.5 h-3.5 shrink-0 opacity-50" />
                         )}
                       </button>
                     );
@@ -659,13 +852,16 @@ export function LandingAndBuilder({
                         key={link.id}
                         className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center"
                       >
-                        <input
-                          type="text"
-                          value={link.label}
-                          onChange={(e) => updateLinkField(link.id, 'label', e.target.value)}
-                          aria-label={`${link.platform} button label`}
-                          className="sm:col-span-4 px-3 py-2 text-xs font-medium text-zinc-900 bg-[#FAFAFA] border border-zinc-200 rounded-md focus:outline-none focus:border-[#1D4ED8]"
-                        />
+                        <div className="sm:col-span-4 flex items-center gap-2 px-2.5 py-1.5 bg-[#FAFAFA] border border-zinc-200 rounded-md">
+                          <PlatformIcon platform={link.platform} className="w-4 h-4 shrink-0" />
+                          <input
+                            type="text"
+                            value={link.label}
+                            onChange={(e) => updateLinkField(link.id, 'label', e.target.value)}
+                            aria-label={`${link.platform} button label`}
+                            className="w-full text-xs font-medium text-zinc-900 bg-transparent focus:outline-none"
+                          />
+                        </div>
                         <input
                           type="url"
                           value={link.url}
@@ -687,7 +883,90 @@ export function LandingAndBuilder({
                 )}
               </div>
 
-              {/* Step 4: TapwithDev Premium Upgrade */}
+              {/* Step 3b: Products & Services Showcase */}
+              <div className="p-6 sm:p-7 rounded-xl border border-zinc-200 bg-white space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-display text-lg font-semibold text-zinc-950">
+                      4. Featured Services & Offerings on Tap Page
+                    </h3>
+                    <p className="text-xs text-zinc-500 mt-0.5">
+                      Showcase your products or services directly on your digital hub with instant
+                      WhatsApp enquiry buttons.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addServiceItem}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-950 bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-200 rounded-lg whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Service
+                  </button>
+                </div>
+
+                {services.length === 0 ? (
+                  <p className="text-xs text-zinc-500 py-2">
+                    No services added yet. Click &ldquo;Add Service&rdquo; to display offerings on your tap card.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {services.map((srv) => (
+                      <div
+                        key={srv.id}
+                        className="p-3.5 rounded-lg border border-zinc-200 bg-[#FAFAFA] space-y-2.5"
+                      >
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                          <input
+                            type="text"
+                            value={srv.title}
+                            onChange={(e) => updateServiceField(srv.id, 'title', e.target.value)}
+                            placeholder="Service or Product Name"
+                            className="sm:col-span-6 px-3 py-1.5 text-xs font-medium text-zinc-950 bg-white border border-zinc-200 rounded-md focus:outline-none focus:border-[#1D4ED8]"
+                          />
+                          <input
+                            type="text"
+                            value={srv.category}
+                            onChange={(e) => updateServiceField(srv.id, 'category', e.target.value)}
+                            placeholder="Category"
+                            className="sm:col-span-3 px-3 py-1.5 text-xs text-zinc-700 bg-white border border-zinc-200 rounded-md focus:outline-none focus:border-[#1D4ED8]"
+                          />
+                          <div className="sm:col-span-3 flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={srv.priceLabel}
+                              onChange={(e) =>
+                                updateServiceField(srv.id, 'priceLabel', e.target.value)
+                              }
+                              placeholder="₹999"
+                              className="w-full px-3 py-1.5 text-xs font-mono text-zinc-900 bg-white border border-zinc-200 rounded-md focus:outline-none focus:border-[#1D4ED8]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => removeServiceItem(srv.id)}
+                              aria-label="Remove service"
+                              className="p-1.5 text-zinc-400 hover:text-red-600 transition-colors shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <input
+                          type="text"
+                          value={srv.description}
+                          onChange={(e) =>
+                            updateServiceField(srv.id, 'description', e.target.value)
+                          }
+                          placeholder="Short description of this service or package"
+                          className="w-full px-3 py-1.5 text-xs text-zinc-700 bg-white border border-zinc-200 rounded-md focus:outline-none focus:border-[#1D4ED8]"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Step 5: TapwithDev Premium Upgrade */}
               <div
                 className={`p-6 sm:p-7 rounded-xl border transition-colors ${
                   premiumUpgrade
@@ -706,7 +985,7 @@ export function LandingAndBuilder({
                           premiumUpgrade ? 'text-zinc-400' : 'text-zinc-500'
                         }`}
                       >
-                        Optional Service Upgrade · Cosmic Dev AI Agency
+                        Optional Service Upgrade · TapwithDev Studio
                       </span>
                     </div>
                     <h3 className="font-display text-lg font-semibold">
@@ -749,6 +1028,7 @@ export function LandingAndBuilder({
                   businessName={businessName}
                   category={category}
                   slug={slug}
+                  hardwareType={hardwareType}
                   finish={finish}
                   accentColor={accentColor}
                   extraLinks={extraLinks}
@@ -784,7 +1064,7 @@ export function LandingAndBuilder({
 
                   <dl className="space-y-2.5 text-sm">
                     <div className="flex items-center justify-between text-zinc-600">
-                      <dt>Base NFC Review Card</dt>
+                      <dt>{selectedHardware.name}</dt>
                       <dd className="font-mono text-zinc-950 tabular-nums">
                         {formatInr(pricing.baseReviewCardInr)}
                       </dd>
@@ -940,67 +1220,72 @@ export function LandingAndBuilder({
         </div>
       </section>
 
-      {/* Sister Brand: Cosmic Dev AI Agency */}
+      {/* TapwithDev Complete Hardware & Multi-Screen Experience */}
       <section className="border-t border-zinc-200 bg-zinc-950 text-white py-16 lg:py-24">
-        <div className="max-w-7xl mx-auto px-6 lg:px-8">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
-            <div className="lg:col-span-6 flex flex-col justify-between">
-              <div>
-                <p className="text-xs font-medium text-zinc-400">
-                  Sister Brand · Enterprise Digital Engineering
-                </p>
-                <h2 className="mt-3 font-display text-3xl lg:text-4xl font-semibold tracking-tight text-white">
-                  Built by Cosmic Dev AI Agency for businesses ready to scale beyond the counter.
-                </h2>
-                <p className="mt-5 text-sm lg:text-base text-zinc-300 leading-relaxed">
-                  TapwithDev handles your physical customer touchpoint and real-time review
-                  intelligence. When your business needs custom AI customer support agents,
-                  high-conversion commerce storefronts, CRM automation, or cloud platforms, our
-                  sister agency Cosmic Dev AI Agency engineers the complete digital stack.
-                </p>
-              </div>
+        <div className="max-w-7xl mx-auto px-6 lg:px-8 space-y-12">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div className="max-w-2xl">
+              <p className="text-xs font-medium text-zinc-400">
+                Complete NFC Product & Digital Service Suite
+              </p>
+              <h2 className="mt-3 font-display text-3xl lg:text-4xl font-semibold tracking-tight text-white">
+                Custom NFC cards, countertop standees, and multi-device digital hubs under one roof.
+              </h2>
+              <p className="mt-4 text-sm lg:text-base text-zinc-300 leading-relaxed">
+                Whether you need a single NFC Digital Business Card, a Google Review Card, a
+                tabletop NFC Standee, or a 2+1 Combo Pack with custom shapes and printing, every
+                TapwithDev profile adapts cleanly to customer phones, tablets, Mac, and laptop
+                screens.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenDashboard}
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-zinc-950 bg-white hover:bg-zinc-200 rounded-lg transition-colors whitespace-nowrap shrink-0 self-start lg:self-auto"
+            >
+              <MonitorSmartphone className="w-4 h-4" />
+              Inspect Phone, Tablet, Mac & Laptop Previews
+            </button>
+          </div>
 
-              <div className="mt-8 pt-6 border-t border-zinc-800 grid grid-cols-1 sm:grid-cols-3 gap-6 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {HARDWARE_CATALOG.map((item) => (
+              <div
+                key={item.id}
+                className="p-6 rounded-xl border border-zinc-800 bg-zinc-900/60 flex flex-col justify-between space-y-5"
+              >
                 <div>
-                  <p className="font-medium text-white">Custom AI Agents</p>
-                  <p className="mt-1 text-xs text-zinc-400">
-                    WhatsApp booking bots, voice intake, and automated CRM follow-ups.
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-mono text-blue-400">{item.badge}</span>
+                    <span className="font-mono text-sm font-semibold text-white tabular-nums">
+                      {formatInr(item.priceInr)}
+                    </span>
+                  </div>
+                  <h3 className="mt-2 font-display text-lg font-semibold text-white">
+                    {item.name}
+                  </h3>
+                  <p className="mt-2 text-xs text-zinc-400 leading-relaxed">{item.description}</p>
+                  <ul className="mt-4 space-y-1.5 text-xs text-zinc-300">
+                    {item.highlights.map((h) => (
+                      <li key={h} className="flex items-center gap-2">
+                        <Check className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                        <span>{h}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                <div>
-                  <p className="font-medium text-white">Web & Commerce</p>
-                  <p className="mt-1 text-xs text-zinc-400">
-                    Production web apps, booking portals, and multi-location dashboards.
-                  </p>
-                </div>
-                <div>
-                  <p className="font-medium text-white">24/7 Support SLA</p>
-                  <p className="mt-1 text-xs text-zinc-400">
-                    Direct engineering assistance for TapwithDev Premium partners.
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-8">
                 <button
                   type="button"
-                  onClick={onOpenArchitecture}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-zinc-950 bg-white hover:bg-zinc-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  onClick={() => {
+                    setHardwareType(item.id);
+                    scrollToConfigurator();
+                  }}
+                  className="w-full py-2 px-3 text-xs font-medium text-zinc-950 bg-white hover:bg-zinc-200 rounded-lg transition-colors"
                 >
-                  Inspect Full Technical Architecture
-                  <ExternalLink className="w-4 h-4" />
+                  Configure {item.shortLabel}
                 </button>
               </div>
-            </div>
-
-            <div className="lg:col-span-6">
-              <MediaFrame
-                src={GENERATED_IMAGES.cosmicStudio}
-                alt="Cosmic Dev AI Agency modern architectural engineering studio"
-                fallbackTitle="Cosmic Dev AI Agency Studio"
-                className="w-full h-full min-h-[280px] lg:min-h-[380px] rounded-xl border border-zinc-800"
-              />
-            </div>
+            ))}
           </div>
         </div>
       </section>

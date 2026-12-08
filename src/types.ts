@@ -1,16 +1,65 @@
 export type CardFinish = 'obsidian-metal' | 'brushed-titanium' | 'arctic-white' | 'walnut-grain';
 
+export type HardwareFormFactor =
+  | 'review-card'
+  | 'business-card'
+  | 'nfc-standee'
+  | 'combo-2-plus-1';
+
 export type SocialPlatformId =
-  | 'instagram'
+  | 'call'
   | 'whatsapp'
+  | 'email'
+  | 'linkedin'
+  | 'facebook'
+  | 'instagram'
+  | 'github'
+  | 'telegram'
+  | 'discord'
+  | 'paypal'
+  | 'snapchat'
+  | 'skype'
+  | 'reddit'
+  | 'gdrive'
+  | 'dropbox'
+  | 'pinterest'
+  | 'behance'
+  | 'flipkart'
+  | 'indiamart'
+  | 'justdial'
+  | 'amazon'
+  | 'meesho'
+  | 'pdf'
+  | 'maps'
   | 'youtube'
   | 'website'
+  | 'review'
   | 'twitter'
-  | 'facebook'
-  | 'linkedin'
+  | 'spotify'
+  | 'makemytrip'
+  | 'agoda'
+  | 'tripadvisor'
+  | 'goibibo'
+  | 'oyo'
+  | 'linktree'
+  | 'fiverr'
+  | 'booking'
+  | 'paytm'
+  | 'phonepe'
+  | 'gpay'
   | 'menu'
   | 'upi'
+  | 'catalog'
+  | 'portfolio'
   | 'custom';
+
+export interface CardServiceItem {
+  id: string;
+  title: string;
+  description: string;
+  priceLabel: string;
+  category: string;
+}
 
 export interface ExtraLink {
   id: string;
@@ -20,18 +69,33 @@ export interface ExtraLink {
   enabled: boolean;
 }
 
+export type CardActivationStatus = 'Pending' | 'Active' | 'Suspended';
+
 export interface NfcCardConfig {
   id: string;
   slug: string;
   businessName: string;
   category: string;
   tagline: string;
+  aboutBio?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  location?: string;
   googleReviewUrl: string;
+  hardwareType?: HardwareFormFactor;
   finish: CardFinish;
   accentColor: string;
   extraLinks: ExtraLink[];
+  services?: CardServiceItem[];
   premiumUpgrade: boolean;
   aiReviewAssistantEnabled: boolean;
+  activationStatus?: CardActivationStatus;
+  activatedAt?: string;
+  nfcUid?: string;
+  ownerName?: string;
+  ownerPhone?: string;
+  ownerEmail?: string;
+  activationNotes?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -47,6 +111,9 @@ export interface OrderPricingBreakdown {
   totalInr: number;
 }
 
+export type OrderPaymentStatus = 'Pending' | 'Paid' | 'Refunded';
+export type OrderStatus = 'Confirmed' | 'In Design' | 'NFC Encoding' | 'Dispatched' | 'Cancelled';
+
 export interface CardOrder {
   id: string;
   cardId: string;
@@ -55,14 +122,45 @@ export interface CardOrder {
   contactEmail: string;
   contactPhone: string;
   shippingCity: string;
+  hardwareType?: HardwareFormFactor;
   finish: CardFinish;
   quantity: number;
   extraLinks: ExtraLink[];
   premiumUpgrade: boolean;
   designNotes: string;
   pricing: OrderPricingBreakdown;
-  status: 'Confirmed' | 'In Design' | 'NFC Encoding' | 'Dispatched';
+  paymentStatus?: OrderPaymentStatus;
+  status: OrderStatus;
   createdAt: string;
+  updatedAt?: string;
+}
+
+export interface FinancialEntry {
+  id: string;
+  entryType: 'expense' | 'income';
+  category: string;
+  description: string;
+  amountInr: number;
+  orderId?: string;
+  entryDate: string;
+  createdAt: string;
+}
+
+export type IssueSeverity = 'low' | 'medium' | 'high' | 'critical';
+export type IssueStatus = 'open' | 'investigating' | 'resolved';
+
+export interface AdminIssue {
+  id: string;
+  orderId?: string;
+  cardId?: string;
+  title: string;
+  description: string;
+  category: string;
+  severity: IssueSeverity;
+  status: IssueStatus;
+  resolutionNote: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type SentimentLabel = 'positive' | 'neutral' | 'negative';
@@ -122,14 +220,23 @@ export const PRICING_CONSTANTS = {
   PREMIUM_UPGRADE_INR: 2500,
 } as const;
 
+export const HARDWARE_BASE_PRICE_INR: Record<HardwareFormFactor, number> = {
+  'review-card': 2000,
+  'business-card': 2000,
+  'nfc-standee': 2500,
+  'combo-2-plus-1': 4500,
+};
+
 export function calculateOrderPricing(
   enabledExtraLinksCount: number,
   quantity: number,
-  premiumUpgrade: boolean
+  premiumUpgrade: boolean,
+  hardwareType: HardwareFormFactor = 'review-card'
 ): OrderPricingBreakdown {
   const safeLinks = Math.max(0, Math.floor(enabledExtraLinksCount));
   const safeQty = Math.max(1, Math.min(100, Math.floor(quantity)));
-  const baseReviewCardInr = PRICING_CONSTANTS.BASE_REVIEW_CARD_INR;
+  const baseReviewCardInr =
+    HARDWARE_BASE_PRICE_INR[hardwareType] ?? PRICING_CONSTANTS.BASE_REVIEW_CARD_INR;
   const extraLinksTotalInr = safeLinks * PRICING_CONSTANTS.EXTRA_LINK_INR;
   const unitCardPriceInr = baseReviewCardInr + extraLinksTotalInr;
   const cardsSubtotalInr = unitCardPriceInr * safeQty;

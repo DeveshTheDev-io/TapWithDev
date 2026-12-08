@@ -10,8 +10,10 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  BarChart3,
   Loader2,
   MessageSquareReply,
+  MonitorSmartphone,
   Search,
   Sparkles,
   Star,
@@ -24,8 +26,9 @@ import type {
   SentimentLabel,
   TapEvent,
 } from '../types';
-import { FINISH_PRESETS, formatInr, formatShortDate } from '../constants';
+import { formatInr, formatShortDate, HARDWARE_CATALOG } from '../constants';
 import { safeParseJson } from '../lib/storage';
+import { DevicePreviewStudio } from './DevicePreviewStudio';
 
 interface SentimentDashboardViewProps {
   cards: NfcCardConfig[];
@@ -54,9 +57,12 @@ export function SentimentDashboardView({
   onReviewUpdated,
   onOpenTapDemo,
 }: SentimentDashboardViewProps) {
+  const [dashboardTab, setDashboardTab] = useState<'screens' | 'analytics'>('screens');
   const [scope, setScope] = useState<'active' | 'all'>('active');
   const [sentimentFilter, setSentimentFilter] = useState<'all' | SentimentLabel>('all');
   const [searchQuery, setSearchQuery] = useState('');
+
+  const activeCard = cards.find((c) => c.id === activeCardId) ?? cards[0];
 
   // Executive insights state
   const [insights, setInsights] = useState<ExecutiveInsights | null>(null);
@@ -135,15 +141,49 @@ export function SentimentDashboardView({
     }
     const labels: Record<string, string> = {
       review: 'Review Page',
-      instagram: 'Instagram',
+      call: 'Call',
       whatsapp: 'WhatsApp',
+      email: 'Email',
+      instagram: 'Instagram',
       website: 'Website',
       youtube: 'YouTube',
       twitter: 'X / Twitter',
       facebook: 'Facebook',
       linkedin: 'LinkedIn',
+      github: 'GitHub',
+      telegram: 'Telegram',
+      discord: 'Discord',
+      paypal: 'PayPal',
+      snapchat: 'Snapchat',
+      skype: 'Skype',
+      reddit: 'Reddit',
+      gdrive: 'G Drive',
+      dropbox: 'Dropbox',
+      pinterest: 'Pinterest',
+      behance: 'Behance',
+      flipkart: 'Flipkart',
+      indiamart: 'IndiaMart',
+      justdial: 'Justdial',
+      amazon: 'Amazon',
+      meesho: 'Meesho',
+      pdf: 'PDF',
       menu: 'Digital Menu',
       upi: 'UPI Pay',
+      maps: 'Find Us',
+      catalog: 'PDF Catalog',
+      portfolio: 'Portfolio',
+      paytm: 'Paytm',
+      phonepe: 'PhonePe',
+      gpay: 'G Pay',
+      spotify: 'Spotify',
+      makemytrip: 'MakeMyTrip',
+      agoda: 'Agoda',
+      tripadvisor: 'TripAdvisor',
+      goibibo: 'Goibibo',
+      oyo: 'OYO',
+      linktree: 'Linktree',
+      fiverr: 'Fiverr',
+      booking: 'Booking.com',
       custom: 'Custom Link',
     };
     return Array.from(counts.entries())
@@ -272,10 +312,10 @@ export function SentimentDashboardView({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-8 border-b border-zinc-200">
         <div>
           <p className="text-xs font-medium text-zinc-500">
-            Merchant Analytics · Real-Time Gemini Sentiment Pipeline
+            AI Review Page Multi-Device Demo & Live Sentiment Workspace
           </p>
           <h1 className="mt-2 font-display text-3xl lg:text-4xl font-semibold tracking-tight text-zinc-950">
-            Customer Sentiment & Reputation Dashboard
+            TapwithDev Dashboard
           </h1>
         </div>
 
@@ -283,29 +323,31 @@ export function SentimentDashboardView({
           <div className="inline-flex items-center p-1 rounded-lg bg-zinc-100 border border-zinc-200">
             <button
               type="button"
-              onClick={() => setScope('active')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                scope === 'active'
+              onClick={() => setDashboardTab('screens')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                dashboardTab === 'screens'
                   ? 'bg-white text-zinc-950 shadow-sm'
                   : 'text-zinc-600 hover:text-zinc-950'
               }`}
             >
-              Selected Card
+              <MonitorSmartphone className="w-3.5 h-3.5" />
+              AI Review Page Previews
             </button>
             <button
               type="button"
-              onClick={() => setScope('all')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                scope === 'all'
+              onClick={() => setDashboardTab('analytics')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                dashboardTab === 'analytics'
                   ? 'bg-white text-zinc-950 shadow-sm'
                   : 'text-zinc-600 hover:text-zinc-950'
               }`}
             >
-              All Businesses
+              <BarChart3 className="w-3.5 h-3.5" />
+              Sentiment & Orders
             </button>
           </div>
 
-          {scope === 'active' && (
+          {(dashboardTab === 'screens' || scope === 'active') && (
             <select
               aria-label="Select business card"
               value={activeCardId}
@@ -323,26 +365,62 @@ export function SentimentDashboardView({
             </select>
           )}
 
-          <button
-            type="button"
-            onClick={handleGenerateInsights}
-            disabled={loadingInsights || scopedReviews.length === 0}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
-          >
-            {loadingInsights ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                Analyzing Reviews...
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-3.5 h-3.5" />
-                Generate AI Briefing
-              </>
-            )}
-          </button>
+          {dashboardTab === 'analytics' && (
+            <>
+              <div className="inline-flex items-center p-1 rounded-lg bg-zinc-100 border border-zinc-200">
+                <button
+                  type="button"
+                  onClick={() => setScope('active')}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                    scope === 'active'
+                      ? 'bg-white text-zinc-950 shadow-sm'
+                      : 'text-zinc-600 hover:text-zinc-950'
+                  }`}
+                >
+                  Selected Card
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScope('all')}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                    scope === 'all'
+                      ? 'bg-white text-zinc-950 shadow-sm'
+                      : 'text-zinc-600 hover:text-zinc-950'
+                  }`}
+                >
+                  All Businesses
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleGenerateInsights}
+                disabled={loadingInsights || scopedReviews.length === 0}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+              >
+                {loadingInsights ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Analyzing Reviews...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Generate AI Briefing
+                  </>
+                )}
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {dashboardTab === 'screens' && activeCard && (
+        <DevicePreviewStudio card={activeCard} onOpenTapDemo={onOpenTapDemo} />
+      )}
+
+      {dashboardTab === 'analytics' && (
+        <>
 
       {/* KPI Summary Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
@@ -780,7 +858,7 @@ export function SentimentDashboardView({
               <tr className="border-b border-zinc-200 text-zinc-500">
                 <th className="py-2.5 pr-4 font-medium">Order ID</th>
                 <th className="py-2.5 pr-4 font-medium">Business</th>
-                <th className="py-2.5 pr-4 font-medium">Finish</th>
+                <th className="py-2.5 pr-4 font-medium">Hardware</th>
                 <th className="py-2.5 pr-4 font-medium text-right">Extra Links</th>
                 <th className="py-2.5 pr-4 font-medium text-right">Qty</th>
                 <th className="py-2.5 pr-4 font-medium">Premium Care</th>
@@ -790,8 +868,9 @@ export function SentimentDashboardView({
             </thead>
             <tbody className="divide-y divide-zinc-100">
               {orders.map((order) => {
-                const finishName =
-                  FINISH_PRESETS.find((f) => f.id === order.finish)?.name ?? order.finish;
+                const hwName =
+                  HARDWARE_CATALOG.find((h) => h.id === order.hardwareType)?.shortLabel ??
+                  'Google Review Card';
                 return (
                   <tr key={order.id} className="hover:bg-zinc-50/70">
                     <td className="py-3 pr-4 font-mono text-zinc-700 whitespace-nowrap">
@@ -800,7 +879,7 @@ export function SentimentDashboardView({
                     <td className="py-3 pr-4 font-medium text-zinc-950 whitespace-nowrap">
                       {order.businessName}
                     </td>
-                    <td className="py-3 pr-4 text-zinc-600 whitespace-nowrap">{finishName}</td>
+                    <td className="py-3 pr-4 text-zinc-600 whitespace-nowrap">{hwName}</td>
                     <td className="py-3 pr-4 font-mono text-zinc-800 text-right tabular-nums">
                       {order.pricing.extraLinksCount}
                     </td>
@@ -821,6 +900,8 @@ export function SentimentDashboardView({
           </table>
         </div>
       </div>
+        </>
+      )}
     </section>
   );
 }

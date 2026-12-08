@@ -1,23 +1,50 @@
+import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { GoogleGenAI, Type } from '@google/genai';
 import type {
+  AdminIssue,
   AppStatePayload,
+  CardActivationStatus,
   CardFinish,
   CardOrder,
+  CardServiceItem,
   CustomerReview,
   ExtraLink,
+  FinancialEntry,
+  HardwareFormFactor,
+  IssueSeverity,
+  IssueStatus,
   NfcCardConfig,
+  OrderPaymentStatus,
+  OrderStatus,
   SentimentAnalysis,
   SocialPlatformId,
   TapEvent,
 } from '../src/types.ts';
 import { calculateOrderPricing } from '../src/types.ts';
 import { createSeedState } from '../src/seedData.ts';
+import {
+  cardToRow,
+  createInitialAdminSeed,
+  fetchSupabasePublicState,
+  financialToRow,
+  getSupabaseClient,
+  issueToRow,
+  orderToRow,
+  reviewToRow,
+  rowToCard,
+  rowToFinancial,
+  rowToIssue,
+  rowToOrder,
+  rowToReview,
+  tapEventToRow,
+} from './supabase.ts';
 
-const MODEL_NAME = 'gemini-4-hydrogen';
+const MODEL_NAME = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+const FALLBACK_LOW_BUDGET_MODEL = 'gemini-3.1-flash-lite';
 
 function resolveStorePath(): string {
   // Vercel and serverless runtimes have a read-only project filesystem; use os.tmpdir() there.
@@ -69,6 +96,72 @@ function saveStore(state: AppStatePayload): void {
 
 let store: AppStatePayload = loadStore();
 
+// Local fallback stores for admin finance/issues only used when Supabase env vars are absent.
+const initialSeedForAdmin = createInitialAdminSeed(store.orders, store.cards);
+let localFinancialEntries: FinancialEntry[] = initialSeedForAdmin.financialEntries;
+let localIssues: AdminIssue[] = initialSeedForAdmin.issues;
+
+function getAdminSecret(): string {
+  return process.env.ADMIN_SESSION_SECRET || 'tapwithdev-admin-session-key';
+}
+
+function getExpectedAdminCredentials(): { username: string; password: string } {
+  return {
+    username: process.env.ADMIN_USERNAME || 'Admin',
+    password: process.env.ADMIN_PASSWORD || 'Admin123',
+  };
+}
+
+function constantTimeEquals(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function signAdminToken(username: string): string {
+  const payload = Buffer.from(
+    JSON.stringify({ u: username, exp: Date.now() + 12 * 3600_000 })
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', getAdminSecret()).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyAdminToken(token: string | undefined): { valid: boolean; username?: string } {
+  if (!token || !token.includes('.')) return { valid: false };
+  const [payload, sig] = token.split('.');
+  if (!payload || !sig) return { valid: false };
+  const expectedSig = crypto
+    .createHmac('sha256', getAdminSecret())
+    .update(payload)
+    .digest('base64url');
+  if (!constantTimeEquals(sig, expectedSig)) return { valid: false };
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8')) as {
+      u?: string;
+      exp?: number;
+    };
+    if (!parsed.exp || parsed.exp < Date.now()) return { valid: false };
+    return { valid: true, username: parsed.u };
+  } catch {
+    return { valid: false };
+  }
+}
+
+function requireAdmin(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+): void {
+  const auth = req.headers.authorization ?? '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  const verified = verifyAdminToken(token);
+  if (!verified.valid) {
+    res.status(401).json({ error: 'Unauthorized. Please sign in to the Admin Panel.' });
+    return;
+  }
+  next();
+}
+
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
@@ -86,6 +179,27 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
+async function generateWithLowBudgetFallback(
+  params: Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'>
+) {
+  const ai = getGeminiClient();
+  const candidates = Array.from(new Set([MODEL_NAME, FALLBACK_LOW_BUDGET_MODEL]));
+  let lastErr: unknown;
+  for (const model of candidates) {
+    try {
+      return await ai.models.generateContent({ ...params, model });
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : '';
+      const isTransient = msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('429');
+      if (!isTransient) {
+        throw err;
+      }
+    }
+  }
+  throw lastErr;
+}
+
 function sanitizeString(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') return '';
   return value.trim().slice(0, maxLen);
@@ -101,18 +215,53 @@ function sanitizeUrl(value: unknown): string {
 function sanitizeExtraLinks(input: unknown): ExtraLink[] {
   if (!Array.isArray(input)) return [];
   const allowedPlatforms = new Set<SocialPlatformId>([
-    'instagram',
+    'call',
     'whatsapp',
+    'email',
+    'linkedin',
+    'facebook',
+    'instagram',
+    'github',
+    'telegram',
+    'discord',
+    'paypal',
+    'snapchat',
+    'skype',
+    'reddit',
+    'gdrive',
+    'dropbox',
+    'pinterest',
+    'behance',
+    'flipkart',
+    'indiamart',
+    'justdial',
+    'amazon',
+    'meesho',
+    'pdf',
+    'maps',
     'youtube',
     'website',
+    'review',
     'twitter',
-    'facebook',
-    'linkedin',
+    'spotify',
+    'makemytrip',
+    'agoda',
+    'tripadvisor',
+    'goibibo',
+    'oyo',
+    'linktree',
+    'fiverr',
+    'booking',
+    'paytm',
+    'phonepe',
+    'gpay',
     'menu',
     'upi',
+    'catalog',
+    'portfolio',
     'custom',
   ]);
-  return input.slice(0, 12).map((item, idx) => {
+  return input.slice(0, 45).map((item, idx) => {
     const rec = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
     const platform = allowedPlatforms.has(rec.platform as SocialPlatformId)
       ? (rec.platform as SocialPlatformId)
@@ -132,6 +281,30 @@ function sanitizeFinish(value: unknown): CardFinish {
   return allowed.includes(value as CardFinish) ? (value as CardFinish) : 'obsidian-metal';
 }
 
+function sanitizeHardwareType(value: unknown): HardwareFormFactor {
+  const allowed: HardwareFormFactor[] = ['review-card', 'business-card', 'nfc-standee', 'combo-2-plus-1'];
+  return allowed.includes(value as HardwareFormFactor) ? (value as HardwareFormFactor) : 'review-card';
+}
+
+function sanitizeServices(input: unknown): CardServiceItem[] {
+  if (!Array.isArray(input)) return [];
+  return input
+    .slice(0, 12)
+    .map((item, idx) => {
+      const rec = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+      const title = sanitizeString(rec.title, 80);
+      if (!title) return null;
+      return {
+        id: sanitizeString(rec.id, 64) || `srv_${Date.now()}_${idx}`,
+        title,
+        description: sanitizeString(rec.description, 220),
+        priceLabel: sanitizeString(rec.priceLabel, 32) || 'Custom Quote',
+        category: sanitizeString(rec.category, 40) || 'Service',
+      };
+    })
+    .filter((item): item is CardServiceItem => item !== null);
+}
+
 function slugify(text: string): string {
   return (
     text
@@ -147,9 +320,7 @@ async function analyzeReviewSentimentWithGemini(
   rating: number,
   businessName: string
 ): Promise<SentimentAnalysis> {
-  const ai = getGeminiClient();
-  const response = await ai.models.generateContent({
-    model: MODEL_NAME,
+  const response = await generateWithLowBudgetFallback({
     contents: `Analyze this customer review for "${businessName}" (Star Rating: ${rating}/5):\n\n"${reviewText}"`,
     config: {
       systemInstruction:
@@ -254,14 +425,29 @@ export function createApiRouter(): express.Router {
   const router = express.Router();
 
   router.get('/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'tapwithdev-api' });
+    const supabase = getSupabaseClient();
+    res.json({
+      status: 'ok',
+      service: 'tapwithdev-api',
+      supabaseConnected: Boolean(supabase),
+    });
   });
 
-  router.get('/state', (_req, res) => {
+  router.get('/state', async (_req, res) => {
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      try {
+        const remoteState = await fetchSupabasePublicState(supabase);
+        res.json(remoteState);
+        return;
+      } catch (err) {
+        console.error('Supabase /state fallback:', err);
+      }
+    }
     res.json(store);
   });
 
-  router.post('/cards', (req, res) => {
+  router.post('/cards', async (req, res) => {
     const body = req.body ?? {};
     const businessName = sanitizeString(body.businessName, 80);
     if (!businessName) {
@@ -276,15 +462,47 @@ export function createApiRouter(): express.Router {
       businessName,
       category: sanitizeString(body.category, 60) || 'Local Business',
       tagline: sanitizeString(body.tagline, 160) || 'Tap to share your experience or connect with us.',
+      aboutBio: sanitizeString(body.aboutBio, 500) || undefined,
+      contactPhone: sanitizeString(body.cardPhone ?? body.contactPhone, 32) || undefined,
+      contactEmail: sanitizeString(body.cardEmail ?? body.contactEmail, 120) || undefined,
+      location: sanitizeString(body.location, 120) || undefined,
       googleReviewUrl: sanitizeUrl(body.googleReviewUrl) || 'https://g.page/r/tapwithdev/review',
+      hardwareType: sanitizeHardwareType(body.hardwareType),
       finish: sanitizeFinish(body.finish),
       accentColor: sanitizeString(body.accentColor, 24) || '#1D4ED8',
       extraLinks: sanitizeExtraLinks(body.extraLinks),
+      services: sanitizeServices(body.services),
       premiumUpgrade: Boolean(body.premiumUpgrade),
       aiReviewAssistantEnabled: body.aiReviewAssistantEnabled !== false,
       createdAt: now,
       updatedAt: now,
     };
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      try {
+        const { data: existing } = await supabase
+          .from('cards')
+          .select('created_at')
+          .eq('id', card.id)
+          .maybeSingle();
+        if (existing?.created_at) {
+          card.createdAt = String(existing.created_at);
+        }
+        const { data, error } = await supabase
+          .from('cards')
+          .upsert(cardToRow(card), { onConflict: 'id' })
+          .select('*')
+          .single();
+        if (error) throw error;
+        res.status(201).json({ card: rowToCard(data) });
+        return;
+      } catch (err) {
+        console.error('Supabase /cards error:', err);
+        res.status(500).json({ error: 'Unable to save card profile to Supabase.' });
+        return;
+      }
+    }
 
     const existingIdx = store.cards.findIndex((c) => c.id === card.id);
     if (existingIdx >= 0) {
@@ -298,7 +516,7 @@ export function createApiRouter(): express.Router {
     res.status(201).json({ card });
   });
 
-  router.post('/orders', (req, res) => {
+  router.post('/orders', async (req, res) => {
     const body = req.body ?? {};
     const businessName = sanitizeString(body.businessName, 80);
     const contactName = sanitizeString(body.contactName, 80);
@@ -323,8 +541,10 @@ export function createApiRouter(): express.Router {
     const quantity = Math.max(1, Math.min(100, Number(body.quantity) || 1));
     const premiumUpgrade = Boolean(body.premiumUpgrade);
     const finish = sanitizeFinish(body.finish);
+    const hardwareType = sanitizeHardwareType(body.hardwareType);
+    const services = sanitizeServices(body.services);
 
-    const pricing = calculateOrderPricing(enabledLinks.length, quantity, premiumUpgrade);
+    const pricing = calculateOrderPricing(enabledLinks.length, quantity, premiumUpgrade, hardwareType);
     const now = new Date().toISOString();
 
     const cardId = sanitizeString(body.cardId, 64) || `card_${Date.now()}`;
@@ -334,24 +554,26 @@ export function createApiRouter(): express.Router {
       businessName,
       category: sanitizeString(body.category, 60) || 'Local Business',
       tagline: sanitizeString(body.tagline, 160) || 'Tap to leave a review and follow our channels.',
+      aboutBio: sanitizeString(body.aboutBio, 500) || undefined,
+      contactPhone: sanitizeString(body.cardPhone ?? body.contactPhone, 32) || undefined,
+      contactEmail: sanitizeString(body.cardEmail ?? body.contactEmail, 120) || undefined,
+      location: sanitizeString(body.location, 120) || undefined,
       googleReviewUrl:
         sanitizeUrl(body.googleReviewUrl) || `https://g.page/r/${slugify(businessName)}/review`,
+      hardwareType,
       finish,
       accentColor: sanitizeString(body.accentColor, 24) || '#1D4ED8',
       extraLinks,
+      services,
       premiumUpgrade,
       aiReviewAssistantEnabled: body.aiReviewAssistantEnabled !== false,
+      activationStatus: 'Pending',
+      ownerName: contactName,
+      ownerPhone: contactPhone,
+      ownerEmail: contactEmail,
       createdAt: now,
       updatedAt: now,
     };
-
-    const existingIdx = store.cards.findIndex((c) => c.id === cardId);
-    if (existingIdx >= 0) {
-      card.createdAt = store.cards[existingIdx].createdAt;
-      store.cards[existingIdx] = card;
-    } else {
-      store.cards.unshift(card);
-    }
 
     const order: CardOrder = {
       id: `ord_twd_${Math.floor(1050 + Math.random() * 8900)}`,
@@ -361,22 +583,83 @@ export function createApiRouter(): express.Router {
       contactEmail,
       contactPhone,
       shippingCity: shippingCity || 'India',
+      hardwareType,
       finish,
       quantity,
       extraLinks: enabledLinks,
       premiumUpgrade,
       designNotes: sanitizeString(body.designNotes, 400),
       pricing,
+      paymentStatus: 'Pending',
       status: premiumUpgrade ? 'In Design' : 'Confirmed',
       createdAt: now,
+      updatedAt: now,
     };
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      try {
+        const { data: existingCard } = await supabase
+          .from('cards')
+          .select('created_at, activation_status, activated_at, nfc_uid, activation_notes')
+          .eq('id', card.id)
+          .maybeSingle();
+        if (existingCard?.created_at) {
+          card.createdAt = String(existingCard.created_at);
+        }
+        if (existingCard?.activation_status) {
+          card.activationStatus = existingCard.activation_status as CardActivationStatus;
+        }
+        if (existingCard?.activated_at) {
+          card.activatedAt = String(existingCard.activated_at);
+        }
+        if (existingCard?.nfc_uid) {
+          card.nfcUid = String(existingCard.nfc_uid);
+        }
+        if (existingCard?.activation_notes) {
+          card.activationNotes = String(existingCard.activation_notes);
+        }
+
+        const { data: savedCardRow, error: cardErr } = await supabase
+          .from('cards')
+          .upsert(cardToRow(card), { onConflict: 'id' })
+          .select('*')
+          .single();
+        if (cardErr) throw cardErr;
+
+        const { data: savedOrderRow, error: orderErr } = await supabase
+          .from('orders')
+          .insert(orderToRow(order))
+          .select('*')
+          .single();
+        if (orderErr) throw orderErr;
+
+        res.status(201).json({
+          order: rowToOrder(savedOrderRow),
+          card: rowToCard(savedCardRow),
+        });
+        return;
+      } catch (err) {
+        console.error('Supabase /orders error:', err);
+        res.status(500).json({ error: 'Unable to store order in Supabase database.' });
+        return;
+      }
+    }
+
+    const existingIdx = store.cards.findIndex((c) => c.id === cardId);
+    if (existingIdx >= 0) {
+      card.createdAt = store.cards[existingIdx].createdAt;
+      store.cards[existingIdx] = card;
+    } else {
+      store.cards.unshift(card);
+    }
 
     store.orders.unshift(order);
     saveStore(store);
     res.status(201).json({ order, card });
   });
 
-  router.post('/taps', (req, res) => {
+  router.post('/taps', async (req, res) => {
     const body = req.body ?? {};
     const cardId = sanitizeString(body.cardId, 64);
     const channel = sanitizeString(body.channel, 32) as TapEvent['channel'];
@@ -390,6 +673,18 @@ export function createApiRouter(): express.Router {
       channel,
       timestamp: new Date().toISOString(),
     };
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      try {
+        await supabase.from('tap_events').insert(tapEventToRow(event));
+      } catch (err) {
+        console.error('Supabase /taps insert error:', err);
+      }
+      res.status(201).json({ event });
+      return;
+    }
+
     store.tapEvents.unshift(event);
     if (store.tapEvents.length > 500) {
       store.tapEvents = store.tapEvents.slice(0, 500);
@@ -409,30 +704,45 @@ export function createApiRouter(): express.Router {
       const highlights: string[] = Array.isArray(body.highlights)
         ? body.highlights.slice(0, 6).map((h: unknown) => sanitizeString(h, 40)).filter(Boolean)
         : [];
+      const servicesList: string[] = Array.isArray(body.services)
+        ? body.services.slice(0, 4).map((s: unknown) => sanitizeString(s, 50)).filter(Boolean)
+        : [];
+      const tagline = sanitizeString(body.tagline, 120);
 
       if (!businessName) {
         res.status(400).json({ error: 'Business name is required.' });
         return;
       }
 
-      const ai = getGeminiClient();
+      const starGuidance: Record<number, string> = {
+        1: '1/5 Stars (Very Dissatisfied): Express clear frustration or disappointment about poor service, delays, or quality issues. Do NOT compliment or recommend the business.',
+        2: '2/5 Stars (Unsatisfied): Write a critical-but-fair review focusing on what fell short or disappointed you; at most briefly note one minor positive if mentioned, and state what needs fixing.',
+        3: '3/5 Stars (Mixed / Average): Write a balanced, lukewarm review noting both something decent and a clear friction point explaining why it fell short of 4 or 5 stars.',
+        4: '4/5 Stars (Satisfied): Write a genuinely positive review with appreciative feedback and either understated praise or one small constructive suggestion keeping it from 5 stars.',
+        5: '5/5 Stars (Delighted): Write a warm, enthusiastic, appreciative review highlighting what stood out and clearly recommending the business.',
+      };
+
       const prompt = [
         `Business: ${businessName} (${category})`,
+        tagline ? `Focus: ${tagline}` : '',
+        servicesList.length > 0 ? `Offerings: ${servicesList.join(', ')}` : '',
         `Star Rating: ${rating} out of 5`,
-        highlights.length > 0 ? `Customer Highlights: ${highlights.join(', ')}` : '',
+        `Star Calibration: ${starGuidance[rating] ?? starGuidance[5]}`,
+        highlights.length > 0 ? `Customer Selected Highlights: ${highlights.join(', ')}` : '',
         rawNotes ? `Customer Rough Note: "${rawNotes}"` : '',
         `Desired Tone: ${tone}`,
-        'Write a single genuine, grounded customer review (2 to 3 natural sentences, 35–65 words) that sounds like a real person wrote it on their phone right after visiting. Avoid clichés, buzzwords, exclamation overload, or marketing fluff. Reflect the star rating honestly.',
+        'Write a single genuine, grounded customer review (2 to 3 natural sentences, 35–60 words) that sounds like a real person wrote it on their phone right after visiting. Strictly match the emotional sentiment to the Star Rating above. Avoid clichés, buzzwords, or marketing fluff.',
       ]
         .filter(Boolean)
         .join('\n');
 
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
+      const response = await generateWithLowBudgetFallback({
         contents: prompt,
         config: {
+          maxOutputTokens: 160,
+          temperature: 0.7,
           systemInstruction:
-            'You help real walk-in customers turn quick impressions into clear, authentic Google reviews in seconds. Output only the review text itself with no quotation marks, prefixes, or commentary.',
+            'You help real walk-in customers turn quick impressions into clear, authentic Google reviews calibrated strictly to their chosen star rating (1 to 5). Never write positive praise for 1-2 star ratings, and never sound dissatisfied for 4-5 star ratings. Output only the review text itself with no quotation marks, prefixes, or commentary.',
         },
       });
 
@@ -502,13 +812,23 @@ export function createApiRouter(): express.Router {
         createdAt: new Date().toISOString(),
       };
 
-      store.reviews.unshift(review);
-      store.tapEvents.unshift({
+      const tapEvent: TapEvent = {
         id: `tap_rev_${Date.now()}`,
         cardId,
         channel: 'review',
         timestamp: review.createdAt,
-      });
+      };
+
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        await supabase.from('reviews').insert(reviewToRow(review));
+        await supabase.from('tap_events').insert(tapEventToRow(tapEvent));
+        res.status(201).json({ review });
+        return;
+      }
+
+      store.reviews.unshift(review);
+      store.tapEvents.unshift(tapEvent);
       saveStore(store);
 
       res.status(201).json({ review });
@@ -532,11 +852,10 @@ export function createApiRouter(): express.Router {
         return;
       }
 
-      const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
+      const response = await generateWithLowBudgetFallback({
         contents: `Business: ${businessName}\nCustomer: ${customerName}\nRating: ${rating}/5 (${sentimentLabel})\nReview: "${reviewText}"\n\nWrite a concise, genuine owner reply (2 sentences max) that acknowledges the specific detail mentioned. If negative or neutral, take ownership and offer a constructive next step without sounding robotic or defensive.`,
         config: {
+          maxOutputTokens: 140,
           systemInstruction:
             'You are a thoughtful small-business owner replying directly to customer reviews. Output only the reply text with no quotes or preamble.',
         },
@@ -555,7 +874,7 @@ export function createApiRouter(): express.Router {
     }
   });
 
-  router.post('/reviews/:id/reply', (req, res) => {
+  router.post('/reviews/:id/reply', async (req, res) => {
     const id = sanitizeString(req.params.id, 64);
     const ownerReply = sanitizeString(req.body?.ownerReply, 600);
     if (!ownerReply) {
@@ -563,14 +882,30 @@ export function createApiRouter(): express.Router {
       return;
     }
 
+    const repliedAt = new Date().toISOString();
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('reviews')
+        .update({ owner_reply: ownerReply, replied_at: repliedAt })
+        .eq('id', id)
+        .select('*')
+        .maybeSingle();
+      if (!error && data) {
+        res.json({ review: rowToReview(data) });
+        return;
+      }
+      res.json({ review: { id, ownerReply, repliedAt } });
+      return;
+    }
+
     const idx = store.reviews.findIndex((r) => r.id === id);
     if (idx < 0) {
-      // On stateless serverless cold starts, accept client-synced review replies gracefully.
       res.json({
         review: {
           id,
           ownerReply,
-          repliedAt: new Date().toISOString(),
+          repliedAt,
         },
       });
       return;
@@ -579,7 +914,7 @@ export function createApiRouter(): express.Router {
     store.reviews[idx] = {
       ...store.reviews[idx],
       ownerReply,
-      repliedAt: new Date().toISOString(),
+      repliedAt,
     };
     saveStore(store);
     res.json({ review: store.reviews[idx] });
@@ -611,13 +946,11 @@ export function createApiRouter(): express.Router {
         )
         .join('\n');
 
-      const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
+      const response = await generateWithLowBudgetFallback({
         contents: `Generate an executive customer-sentiment briefing for "${businessName}" based on these ${relevantReviews.length} recent NFC-captured reviews:\n\n${digest}`,
         config: {
           systemInstruction:
-            'You are a customer experience strategist at Cosmic Dev AI Agency advising a TapwithDev merchant. Be specific, concrete, and grounded strictly in the provided reviews.',
+            'You are a customer experience strategist at TapwithDev advising a merchant. Be specific, concrete, and grounded strictly in the provided reviews.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -668,6 +1001,386 @@ export function createApiRouter(): express.Router {
       const formatted = formatApiError(err);
       res.status(formatted.status).json({ error: formatted.message });
     }
+  });
+
+  // --- Hidden Admin Panel Endpoints ---
+  router.post('/admin/login', (req, res) => {
+    const username = sanitizeString(req.body?.username, 64);
+    const password = sanitizeString(req.body?.password, 128);
+    const expected = getExpectedAdminCredentials();
+
+    if (!constantTimeEquals(username, expected.username) || !constantTimeEquals(password, expected.password)) {
+      res.status(401).json({ error: 'Invalid admin username or password.' });
+      return;
+    }
+
+    const token = signAdminToken(expected.username);
+    res.json({ token, username: expected.username });
+  });
+
+  router.get('/admin/verify', requireAdmin, (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  router.get('/admin/overview', requireAdmin, async (_req, res) => {
+    const supabase = getSupabaseClient();
+    const geminiConfigured = Boolean(
+      process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'
+    );
+
+    if (supabase) {
+      try {
+        const state = await fetchSupabasePublicState(supabase);
+        const [finRes, issRes] = await Promise.all([
+          supabase.from('financial_entries').select('*').order('entry_date', { ascending: false }),
+          supabase.from('issues').select('*').order('created_at', { ascending: false }),
+        ]);
+
+        if (finRes.error) throw finRes.error;
+        if (issRes.error) throw issRes.error;
+
+        res.json({
+          orders: state.orders,
+          cards: state.cards,
+          reviews: state.reviews,
+          tapEvents: state.tapEvents,
+          financialEntries: (finRes.data ?? []).map(rowToFinancial),
+          issues: (issRes.data ?? []).map(rowToIssue),
+          systemHealth: {
+            supabaseConnected: true,
+            geminiConfigured,
+            totalCards: state.cards.length,
+            totalOrders: state.orders.length,
+            totalReviews: state.reviews.length,
+          },
+        });
+        return;
+      } catch (err) {
+        console.error('Supabase /admin/overview error:', err);
+        res.status(500).json({ error: 'Unable to load admin overview from Supabase.' });
+        return;
+      }
+    }
+
+    res.json({
+      orders: store.orders,
+      cards: store.cards,
+      reviews: store.reviews,
+      tapEvents: store.tapEvents,
+      financialEntries: localFinancialEntries,
+      issues: localIssues,
+      systemHealth: {
+        supabaseConnected: false,
+        geminiConfigured,
+        totalCards: store.cards.length,
+        totalOrders: store.orders.length,
+        totalReviews: store.reviews.length,
+      },
+    });
+  });
+
+  router.patch('/admin/orders/:id', requireAdmin, async (req, res) => {
+    const id = sanitizeString(req.params.id, 64);
+    const allowedStatuses = new Set<OrderStatus>([
+      'Confirmed',
+      'In Design',
+      'NFC Encoding',
+      'Dispatched',
+      'Cancelled',
+    ]);
+    const allowedPayments = new Set<OrderPaymentStatus>(['Pending', 'Paid', 'Refunded']);
+
+    const nextStatus = allowedStatuses.has(req.body?.status) ? (req.body.status as OrderStatus) : undefined;
+    const nextPayment = allowedPayments.has(req.body?.paymentStatus)
+      ? (req.body.paymentStatus as OrderPaymentStatus)
+      : undefined;
+
+    if (!nextStatus && !nextPayment) {
+      res.status(400).json({ error: 'Provide a valid status or paymentStatus update.' });
+      return;
+    }
+
+    const updatedAt = new Date().toISOString();
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const updates: Record<string, unknown> = { updated_at: updatedAt };
+      if (nextStatus) updates.status = nextStatus;
+      if (nextPayment) updates.payment_status = nextPayment;
+
+      const { data, error } = await supabase
+        .from('orders')
+        .update(updates)
+        .eq('id', id)
+        .select('*')
+        .single();
+
+      if (error) {
+        res.status(404).json({ error: 'Order not found in Supabase.' });
+        return;
+      }
+      res.json({ order: rowToOrder(data) });
+      return;
+    }
+
+    const idx = store.orders.findIndex((o) => o.id === id);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    store.orders[idx] = {
+      ...store.orders[idx],
+      ...(nextStatus ? { status: nextStatus } : {}),
+      ...(nextPayment ? { paymentStatus: nextPayment } : {}),
+      updatedAt,
+    };
+    saveStore(store);
+    res.json({ order: store.orders[idx] });
+  });
+
+  router.patch('/admin/cards/:id', requireAdmin, async (req, res) => {
+    const id = sanitizeString(req.params.id, 64);
+    const allowedActivation = new Set<CardActivationStatus>(['Pending', 'Active', 'Suspended']);
+    const nextActivation = allowedActivation.has(req.body?.activationStatus)
+      ? (req.body.activationStatus as CardActivationStatus)
+      : undefined;
+    const nfcUid =
+      typeof req.body?.nfcUid === 'string' ? sanitizeString(req.body.nfcUid, 64) : undefined;
+    const activationNotes =
+      typeof req.body?.activationNotes === 'string'
+        ? sanitizeString(req.body.activationNotes, 300)
+        : undefined;
+
+    if (!nextActivation && nfcUid === undefined && activationNotes === undefined) {
+      res.status(400).json({ error: 'Provide activationStatus, nfcUid, or activationNotes to update.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const updates: Record<string, unknown> = { updated_at: now };
+      if (nextActivation) {
+        updates.activation_status = nextActivation;
+        if (nextActivation === 'Active') {
+          updates.activated_at = now;
+        }
+      }
+      if (nfcUid !== undefined) updates.nfc_uid = nfcUid;
+      if (activationNotes !== undefined) updates.activation_notes = activationNotes;
+
+      const { data, error } = await supabase
+        .from('cards')
+        .update(updates)
+        .eq('id', id)
+        .select('*')
+        .single();
+      if (error) {
+        res.status(404).json({ error: 'Card not found in Supabase.' });
+        return;
+      }
+      res.json({ card: rowToCard(data) });
+      return;
+    }
+
+    const idx = store.cards.findIndex((c) => c.id === id);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Card not found.' });
+      return;
+    }
+    store.cards[idx] = {
+      ...store.cards[idx],
+      ...(nextActivation
+        ? {
+            activationStatus: nextActivation,
+            activatedAt: nextActivation === 'Active' ? now : store.cards[idx].activatedAt,
+          }
+        : {}),
+      ...(nfcUid !== undefined ? { nfcUid } : {}),
+      ...(activationNotes !== undefined ? { activationNotes } : {}),
+      updatedAt: now,
+    };
+    saveStore(store);
+    res.json({ card: store.cards[idx] });
+  });
+
+  router.post('/admin/finance', requireAdmin, async (req, res) => {
+    const entryType = req.body?.entryType === 'income' ? 'income' : 'expense';
+    const category = sanitizeString(req.body?.category, 60) || 'Operations';
+    const description = sanitizeString(req.body?.description, 240);
+    const amountInr = Math.max(0, Math.round(Number(req.body?.amountInr) || 0));
+    const orderId = sanitizeString(req.body?.orderId, 64) || undefined;
+
+    if (!description || amountInr <= 0) {
+      res.status(400).json({ error: 'Description and a positive INR amount are required.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const entry: FinancialEntry = {
+      id: `fin_${Date.now()}`,
+      entryType,
+      category,
+      description,
+      amountInr,
+      orderId,
+      entryDate: sanitizeString(req.body?.entryDate, 40) || now,
+      createdAt: now,
+    };
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('financial_entries')
+        .insert(financialToRow(entry))
+        .select('*')
+        .single();
+      if (error) {
+        res.status(500).json({ error: 'Unable to save financial entry to Supabase.' });
+        return;
+      }
+      res.status(201).json({ entry: rowToFinancial(data) });
+      return;
+    }
+
+    localFinancialEntries.unshift(entry);
+    res.status(201).json({ entry });
+  });
+
+  router.delete('/admin/finance/:id', requireAdmin, async (req, res) => {
+    const id = sanitizeString(req.params.id, 64);
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const { error } = await supabase.from('financial_entries').delete().eq('id', id);
+      if (error) {
+        res.status(500).json({ error: 'Unable to delete financial entry.' });
+        return;
+      }
+      res.json({ deleted: id });
+      return;
+    }
+
+    localFinancialEntries = localFinancialEntries.filter((f) => f.id !== id);
+    res.json({ deleted: id });
+  });
+
+  router.post('/admin/issues', requireAdmin, async (req, res) => {
+    const title = sanitizeString(req.body?.title, 120);
+    const description = sanitizeString(req.body?.description, 500);
+    const category = sanitizeString(req.body?.category, 60) || 'Hardware / NFC';
+    const allowedSeverity = new Set<IssueSeverity>(['low', 'medium', 'high', 'critical']);
+    const severity = allowedSeverity.has(req.body?.severity)
+      ? (req.body.severity as IssueSeverity)
+      : 'medium';
+    const orderId = sanitizeString(req.body?.orderId, 64) || undefined;
+    const cardId = sanitizeString(req.body?.cardId, 64) || undefined;
+
+    if (!title) {
+      res.status(400).json({ error: 'Issue title is required.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const issue: AdminIssue = {
+      id: `iss_${Date.now()}`,
+      orderId,
+      cardId,
+      title,
+      description: description || 'Logged by admin for follow-up.',
+      category,
+      severity,
+      status: 'open',
+      resolutionNote: '',
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('issues')
+        .insert(issueToRow(issue))
+        .select('*')
+        .single();
+      if (error) {
+        res.status(500).json({ error: 'Unable to create issue in Supabase.' });
+        return;
+      }
+      res.status(201).json({ issue: rowToIssue(data) });
+      return;
+    }
+
+    localIssues.unshift(issue);
+    res.status(201).json({ issue });
+  });
+
+  router.patch('/admin/issues/:id', requireAdmin, async (req, res) => {
+    const id = sanitizeString(req.params.id, 64);
+    const allowedStatus = new Set<IssueStatus>(['open', 'investigating', 'resolved']);
+    const allowedSeverity = new Set<IssueSeverity>(['low', 'medium', 'high', 'critical']);
+
+    const nextStatus = allowedStatus.has(req.body?.status)
+      ? (req.body.status as IssueStatus)
+      : undefined;
+    const nextSeverity = allowedSeverity.has(req.body?.severity)
+      ? (req.body.severity as IssueSeverity)
+      : undefined;
+    const resolutionNote =
+      typeof req.body?.resolutionNote === 'string'
+        ? sanitizeString(req.body.resolutionNote, 400)
+        : undefined;
+
+    const updatedAt = new Date().toISOString();
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const updates: Record<string, unknown> = { updated_at: updatedAt };
+      if (nextStatus) updates.status = nextStatus;
+      if (nextSeverity) updates.severity = nextSeverity;
+      if (resolutionNote !== undefined) updates.resolution_note = resolutionNote;
+
+      const { data, error } = await supabase
+        .from('issues')
+        .update(updates)
+        .eq('id', id)
+        .select('*')
+        .single();
+      if (error) {
+        res.status(404).json({ error: 'Issue not found in Supabase.' });
+        return;
+      }
+      res.json({ issue: rowToIssue(data) });
+      return;
+    }
+
+    const idx = localIssues.findIndex((i) => i.id === id);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Issue not found.' });
+      return;
+    }
+    localIssues[idx] = {
+      ...localIssues[idx],
+      ...(nextStatus ? { status: nextStatus } : {}),
+      ...(nextSeverity ? { severity: nextSeverity } : {}),
+      ...(resolutionNote !== undefined ? { resolutionNote } : {}),
+      updatedAt,
+    };
+    res.json({ issue: localIssues[idx] });
+  });
+
+  router.delete('/admin/issues/:id', requireAdmin, async (req, res) => {
+    const id = sanitizeString(req.params.id, 64);
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const { error } = await supabase.from('issues').delete().eq('id', id);
+      if (error) {
+        res.status(500).json({ error: 'Unable to delete issue.' });
+        return;
+      }
+      res.json({ deleted: id });
+      return;
+    }
+
+    localIssues = localIssues.filter((i) => i.id !== id);
+    res.json({ deleted: id });
   });
 
   return router;

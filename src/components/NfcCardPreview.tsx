@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { RotateCw, Star, Wifi } from 'lucide-react';
-import type { CardFinish, ExtraLink } from '../types';
-import { FINISH_PRESETS } from '../constants';
+import type { CardFinish, ExtraLink, HardwareFormFactor } from '../types';
+import { FINISH_PRESETS, HARDWARE_CATALOG } from '../constants';
 
 interface NfcCardPreviewProps {
   businessName: string;
   category: string;
   slug: string;
+  hardwareType?: HardwareFormFactor;
   finish: CardFinish;
   accentColor: string;
   extraLinks: ExtraLink[];
@@ -17,6 +18,7 @@ export function NfcCardPreview({
   businessName,
   category,
   slug,
+  hardwareType = 'review-card',
   finish,
   accentColor,
   extraLinks,
@@ -24,13 +26,14 @@ export function NfcCardPreview({
 }: NfcCardPreviewProps) {
   const [showBack, setShowBack] = useState(false);
   const preset = FINISH_PRESETS.find((p) => p.id === finish) ?? FINISH_PRESETS[0];
+  const hardwareSpec = HARDWARE_CATALOG.find((h) => h.id === hardwareType) ?? HARDWARE_CATALOG[1];
   const activeLinks = extraLinks.filter((l) => l.enabled);
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-zinc-500">
-          {preset.name} · {showBack ? 'Reverse Face' : 'Front Face'}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-zinc-500 truncate">
+          {hardwareSpec.shortLabel} · {showBack ? 'Reverse Face' : 'Front Face'}
         </span>
         <button
           type="button"
@@ -155,7 +158,7 @@ export function NfcCardPreview({
             </div>
 
             <div className="flex items-center justify-between pt-3 border-t border-current/10 text-[11px]">
-              <span className={preset.mutedClass}>Cosmic Dev AI Agency</span>
+              <span className={preset.mutedClass}>TapwithDev Smart NFC</span>
               <span className={`font-mono ${preset.mutedClass}`}>ISO/IEC 14443-A</span>
             </div>
           </>
@@ -163,7 +166,7 @@ export function NfcCardPreview({
       </div>
 
       <p className="text-xs text-zinc-500">
-        {preset.material}. Encoded with dynamic redirect so you can edit your review or social links anytime without reprinting.
+        Smart contactless NTAG424 hardware encoded with dynamic redirect so you can edit your review or social links anytime without reprinting.
       </p>
     </div>
   );

@@ -3,14 +3,23 @@ import {
   ArrowUpRight,
   Check,
   Copy,
+  Download,
   Loader2,
+  Mail,
+  MapPin,
+  MessageCircle,
+  Phone,
   Send,
+  Share2,
   Star,
   Wand2,
   Wifi,
 } from 'lucide-react';
 import type { CustomerReview, NfcCardConfig, SocialPlatformId } from '../types';
 import { safeParseJson } from '../lib/storage';
+import { downloadBusinessVCard } from '../lib/vcard';
+import { HARDWARE_CATALOG } from '../constants';
+import { PlatformIcon } from './PlatformIcon';
 
 interface TapDemoViewProps {
   cards: NfcCardConfig[];
@@ -60,14 +69,68 @@ export function TapDemoView({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastSubmitted, setLastSubmitted] = useState<CustomerReview | null>(null);
   const [lastClickedChannel, setLastClickedChannel] = useState<string | null>(null);
+  const [actionToast, setActionToast] = useState<string | null>(null);
 
   const enabledLinks = activeCard.extraLinks.filter((l) => l.enabled);
+  const services = activeCard.services ?? [];
+  const hardwareLabel =
+    HARDWARE_CATALOG.find((h) => h.id === activeCard.hardwareType)?.shortLabel ?? 'Smart NFC Card';
+
+  const showToast = (msg: string) => {
+    setActionToast(msg);
+    setTimeout(() => setActionToast(null), 2400);
+  };
+
+  const handleSaveContact = () => {
+    downloadBusinessVCard(activeCard);
+    showToast(`Saved ${activeCard.businessName}.vcf contact card`);
+  };
+
+  const handleShareCard = async () => {
+    const shareUrl = `https://tapwithdev.in/${activeCard.slug}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: activeCard.businessName,
+          text: activeCard.tagline,
+          url: shareUrl,
+        });
+        return;
+      }
+      await navigator.clipboard.writeText(shareUrl);
+      showToast('Card URL copied to clipboard');
+    } catch {
+      showToast('Ready to share tapwithdev.in/' + activeCard.slug);
+    }
+  };
 
   const toggleHighlight = (tag: string) => {
     setSelectedHighlights((prev) =>
       prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]
     );
   };
+
+  const handleRatingChange = (newRating: number) => {
+    setRating(newRating);
+    if (newRating <= 2) {
+      setSelectedHighlights(['Wait Time Issue', 'Order Accuracy']);
+    } else if (newRating === 3) {
+      setSelectedHighlights(['Great Quality', 'Wait Time Issue']);
+    } else {
+      setSelectedHighlights(['Friendly Staff', 'Great Quality']);
+    }
+  };
+
+  const starSentimentBadge =
+    rating === 1
+      ? '1★ Dissatisfied'
+      : rating === 2
+        ? '2★ Critical'
+        : rating === 3
+          ? '3★ Mixed'
+          : rating === 4
+            ? '4★ Satisfied'
+            : '5★ Delighted';
 
   const triggerSimulatedTap = async () => {
     setTapPulse(true);
@@ -85,6 +148,8 @@ export function TapDemoView({
         body: JSON.stringify({
           businessName: activeCard.businessName,
           category: activeCard.category,
+          tagline: activeCard.tagline,
+          services: (activeCard.services ?? []).map((s) => s.title),
           rating,
           highlights: selectedHighlights,
           notes: roughNote,
@@ -320,12 +385,148 @@ export function TapDemoView({
             />
             <div className="p-6 sm:p-7 space-y-6">
               <div>
-                <p className="text-xs text-zinc-500">{activeCard.category}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs text-zinc-500">{activeCard.category}</p>
+                  <div className="flex items-center gap-1.5">
+                    {activeCard.activationStatus && (
+                      <span
+                        className={`px-2 py-0.5 text-[10px] font-mono font-medium rounded-full ${
+                          activeCard.activationStatus === 'Active'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : activeCard.activationStatus === 'Suspended'
+                              ? 'bg-red-50 text-red-700'
+                              : 'bg-amber-50 text-amber-800'
+                        }`}
+                      >
+                        {activeCard.activationStatus}
+                      </span>
+                    )}
+                    <span className="px-2 py-0.5 text-[10px] font-mono font-medium rounded-full bg-zinc-100 text-zinc-700">
+                      {hardwareLabel}
+                    </span>
+                  </div>
+                </div>
                 <h2 className="mt-1 font-display text-2xl font-semibold text-zinc-950 tracking-tight">
                   {activeCard.businessName}
                 </h2>
                 <p className="mt-1.5 text-sm text-zinc-600">{activeCard.tagline}</p>
+                {activeCard.location && (
+                  <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-zinc-500">
+                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                    {activeCard.location}
+                  </p>
+                )}
               </div>
+
+              {/* Instant Digital Card Quick Actions */}
+              <div className="grid grid-cols-5 gap-2">
+                <a
+                  href={activeCard.contactPhone ? `tel:${activeCard.contactPhone.replace(/\s+/g, '')}` : '#'}
+                  onClick={(e) => {
+                    if (!activeCard.contactPhone) {
+                      e.preventDefault();
+                      showToast('Add a phone number in Card Builder to enable Call');
+                    }
+                  }}
+                  className="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-xl border border-zinc-200 bg-[#FAFAFA] hover:bg-zinc-100 text-zinc-800 transition-colors"
+                >
+                  <Phone className="w-4 h-4" />
+                  <span className="text-[10px] font-medium">Call</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => handleExtraLinkTap('whatsapp', 'WhatsApp Chat')}
+                  className="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-xl border border-zinc-200 bg-[#FAFAFA] hover:bg-zinc-100 text-zinc-800 transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span className="text-[10px] font-medium">WhatsApp</span>
+                </button>
+                <a
+                  href={activeCard.contactEmail ? `mailto:${activeCard.contactEmail}` : '#'}
+                  onClick={(e) => {
+                    if (!activeCard.contactEmail) {
+                      e.preventDefault();
+                      showToast('Add an email in Card Builder to enable Email');
+                    }
+                  }}
+                  className="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-xl border border-zinc-200 bg-[#FAFAFA] hover:bg-zinc-100 text-zinc-800 transition-colors"
+                >
+                  <Mail className="w-4 h-4" />
+                  <span className="text-[10px] font-medium">Email</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={handleSaveContact}
+                  className="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-xl border border-zinc-950 bg-zinc-950 text-white hover:bg-zinc-800 transition-colors"
+                >
+                  <Download className="w-4 h-4" />
+                  <span className="text-[10px] font-medium">Save vCard</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShareCard}
+                  className="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-xl border border-zinc-200 bg-[#FAFAFA] hover:bg-zinc-100 text-zinc-800 transition-colors"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span className="text-[10px] font-medium">Share</span>
+                </button>
+              </div>
+
+              {actionToast && (
+                <p className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                  {actionToast}
+                </p>
+              )}
+
+              {activeCard.aboutBio && (
+                <div className="p-3.5 rounded-xl bg-[#FAFAFA] border border-zinc-200 text-xs text-zinc-600 leading-relaxed">
+                  {activeCard.aboutBio}
+                </div>
+              )}
+
+              {/* Services & Offerings Showcase */}
+              {services.length > 0 && (
+                <div className="pt-4 border-t border-zinc-100 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold text-zinc-900">
+                      Products & Services ({services.length})
+                    </p>
+                    <span className="text-[11px] text-zinc-500">Instant Enquiry</span>
+                  </div>
+                  <div className="space-y-2.5">
+                    {services.map((srv) => (
+                      <div
+                        key={srv.id}
+                        className="p-3.5 rounded-xl border border-zinc-200 bg-[#FAFAFA] flex items-start justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2">
+                            <p className="text-sm font-semibold text-zinc-950 truncate">{srv.title}</p>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-200/70 text-zinc-700 shrink-0">
+                              {srv.category}
+                            </span>
+                          </div>
+                          {srv.description && (
+                            <p className="text-xs text-zinc-600 leading-relaxed">{srv.description}</p>
+                          )}
+                        </div>
+                        <div className="text-right shrink-0 space-y-1.5">
+                          <p className="font-mono text-xs font-semibold text-zinc-950 tabular-nums">
+                            {srv.priceLabel}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => handleExtraLinkTap('whatsapp', `Enquiry: ${srv.title}`)}
+                            className="px-2.5 py-1 text-[11px] font-medium text-white bg-zinc-950 hover:bg-zinc-800 rounded-md whitespace-nowrap"
+                          >
+                            Enquire
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Review Form */}
               <form onSubmit={handleSubmitReview} className="space-y-5 pt-4 border-t border-zinc-100">
@@ -338,7 +539,7 @@ export function TapDemoView({
                       <button
                         key={value}
                         type="button"
-                        onClick={() => setRating(value)}
+                        onClick={() => handleRatingChange(value)}
                         aria-label={`Rate ${value} out of 5 stars`}
                         className="p-1.5 rounded-md hover:bg-zinc-100 transition-colors"
                       >
@@ -360,9 +561,22 @@ export function TapDemoView({
                 {activeCard.aiReviewAssistantEnabled && (
                   <div className="space-y-3.5 p-4 rounded-xl bg-[#FAFAFA] border border-zinc-200">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-zinc-900">
-                        AI Review Assistant
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-zinc-900">
+                          AI Review Assistant
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 text-[10px] font-mono rounded-full ${
+                            rating <= 2
+                              ? 'bg-red-50 text-red-700'
+                              : rating === 3
+                                ? 'bg-amber-50 text-amber-800'
+                                : 'bg-emerald-50 text-emerald-700'
+                          }`}
+                        >
+                          {starSentimentBadge}
+                        </span>
+                      </div>
                       <div className="flex items-center gap-1">
                         {TONE_OPTIONS.map((t) => (
                           <button
@@ -492,25 +706,32 @@ export function TapDemoView({
                 </button>
               </form>
 
-              {/* Extra Linked Channels */}
+              {/* Extra Linked Channels (2-Column Tactile Branded Pill Grid) */}
               {enabledLinks.length > 0 && (
-                <div className="pt-5 border-t border-zinc-200 space-y-2.5">
-                  <p className="text-xs font-medium text-zinc-500">
-                    Connect with {activeCard.businessName}
-                  </p>
-                  <div className="space-y-2">
+                <div className="pt-5 border-t border-zinc-200 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold text-zinc-700">
+                      Connect with {activeCard.businessName}
+                    </p>
+                    <span className="text-[11px] font-mono text-zinc-400">
+                      {enabledLinks.length} links
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
                     {enabledLinks.map((link) => (
                       <button
                         key={link.id}
                         type="button"
                         onClick={() => handleExtraLinkTap(link.platform, link.label)}
-                        className="w-full flex items-center justify-between px-4 py-3 rounded-lg border border-zinc-200 bg-[#FAFAFA] hover:bg-zinc-100 text-left transition-colors"
+                        title={link.url}
+                        className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-full border border-zinc-200/90 bg-gradient-to-b from-white to-zinc-100/90 shadow-[0_2px_6px_rgba(0,0,0,0.05)] hover:shadow-[0_4px_10px_rgba(0,0,0,0.09)] hover:border-zinc-300 text-left transition-all"
                       >
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-zinc-950 truncate">{link.label}</p>
-                          <p className="text-xs font-mono text-zinc-500 truncate">{link.url}</p>
-                        </div>
-                        <ArrowUpRight className="w-4 h-4 text-zinc-400 shrink-0" />
+                        <span className="shrink-0 flex items-center justify-center">
+                          <PlatformIcon platform={link.platform} className="w-5 h-5" />
+                        </span>
+                        <span className="text-xs font-semibold text-zinc-900 truncate flex-1">
+                          {link.label}
+                        </span>
                       </button>
                     ))}
                   </div>
@@ -519,7 +740,7 @@ export function TapDemoView({
 
               <div className="pt-4 border-t border-zinc-100 flex items-center justify-between text-[11px] text-zinc-400">
                 <span>Powered by TapwithDev</span>
-                <span>Cosmic Dev AI Agency</span>
+                <span>Smart NFC & Digital Hub</span>
               </div>
             </div>
           </div>

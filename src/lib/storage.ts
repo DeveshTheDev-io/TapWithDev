@@ -1,7 +1,7 @@
 import type { AppStatePayload } from '../types';
 import { createSeedState } from '../seedData';
 
-const STORAGE_KEY = 'tapwithdev_workspace_v1';
+const STORAGE_KEY = 'tapwithdev_workspace_v3';
 
 export async function safeParseJson<T = Record<string, unknown>>(
   response: Response
@@ -70,15 +70,9 @@ function mergeById<T extends { id: string }>(primary: T[], secondary: T[]): T[] 
 }
 
 export function hydrateMergedState(serverState: AppStatePayload | null): AppStatePayload {
-  const local = loadLocalState();
-  if (serverState && local) {
-    // Preserve any user-created items stored locally across serverless cold starts.
-    return {
-      cards: mergeById(local.cards, serverState.cards),
-      orders: mergeById(local.orders, serverState.orders),
-      reviews: mergeById(local.reviews, serverState.reviews),
-      tapEvents: mergeById(local.tapEvents, serverState.tapEvents).slice(0, 500),
-    };
+  if (serverState) {
+    return serverState;
   }
-  return serverState ?? local ?? createSeedState();
+  const local = loadLocalState();
+  return local ?? createSeedState();
 }
