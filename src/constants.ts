@@ -48,6 +48,16 @@ export const HARDWARE_CATALOG: HardwareProductSpec[] = [
     highlights: ['High-visibility counter stand', 'Dual NFC tap + QR scan', 'Reviews, menu, UPI & socials'],
   },
   {
+    id: 'restaurant-table-card',
+    name: 'Restaurant & Hotel Table NFC Card',
+    shortLabel: 'Table Order & Review',
+    badge: 'Hospitality Suite',
+    priceInr: 2200,
+    description:
+      'Waterproof on-table NFC card & tent standee with digital menu, table ordering, instant UPI payment, waiter call alerts, and Google reviews.',
+    highlights: ['On-table menu & order placement', '1-tap Waiter Call + Bill Pay', 'Post-meal AI Google reviews'],
+  },
+  {
     id: 'combo-2-plus-1',
     name: '2+1 NFC Combo Pack',
     shortLabel: '2+1 Combo Pack',

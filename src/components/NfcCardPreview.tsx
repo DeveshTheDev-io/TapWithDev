@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { RotateCw, Star, Wifi } from 'lucide-react';
 import type { CardFinish, ExtraLink, HardwareFormFactor } from '../types';
 import { FINISH_PRESETS, HARDWARE_CATALOG } from '../constants';
+import { TiltCard } from './ui/MotionPrimitives';
 
 interface NfcCardPreviewProps {
   businessName: string;
@@ -45,8 +46,9 @@ export function NfcCardPreview({
         </button>
       </div>
 
+      <TiltCard maxTilt={9}>
       <div
-        className={`relative w-full aspect-[1.586/1] rounded-xl border ${preset.borderClass} ${preset.surfaceClass} p-6 sm:p-7 flex flex-col justify-between shadow-lg transition-transform duration-200`}
+        className={`relative w-full aspect-[1.586/1] rounded-xl border ${preset.borderClass} ${preset.surfaceClass} p-6 sm:p-7 flex flex-col justify-between shadow-[0_24px_48px_-20px_rgba(9,9,11,0.45)] transition-colors duration-200`}
       >
         {/* Subtle hairline accent bar along the top edge */}
         <div
@@ -164,9 +166,10 @@ export function NfcCardPreview({
           </>
         )}
       </div>
+      </TiltCard>
 
       <p className="text-xs text-zinc-500">
-        Smart contactless NTAG424 hardware encoded with dynamic redirect so you can edit your review or social links anytime without reprinting.
+        Hover to tilt and inspect the finish. Smart contactless NTAG424 hardware encoded with dynamic redirect so you can edit your review, menu, or social links anytime without reprinting.
       </p>
     </div>
   );

@@ -15,6 +15,7 @@ export function createSeedState(): AppStatePayload {
   const defaultCardId = 'card_tapwithdev_hub';
   const verveCardId = 'card_verve_roasters';
   const salonCardId = 'card_atelier_k';
+  const saffronCardId = 'card_saffron_bistro';
 
   const cards: NfcCardConfig[] = [
     {
@@ -220,6 +221,55 @@ export function createSeedState(): AppStatePayload {
       ],
       createdAt: daysAgo(19),
       updatedAt: daysAgo(4),
+    },
+    {
+      id: saffronCardId,
+      slug: 'saffron-courtyard-bistro',
+      businessName: 'Saffron Courtyard Bistro',
+      category: 'Restaurant & Fine Dining',
+      tagline: 'Tap the table card for digital menu, ordering, waiter call, instant UPI bill pay & reviews.',
+      aboutBio:
+        'Modern Indian dining room using TapwithDev smart NFC table cards across 24 tables—guests open the menu, place orders, request service, split & pay their bill, and leave Google reviews without downloading an app.',
+      contactPhone: '+91 98204 55110',
+      contactEmail: 'hello@saffroncourtyard.in',
+      location: '12th Main, Indiranagar, Bengaluru',
+      googleReviewUrl: 'https://g.page/r/saffron-courtyard-bistro/review',
+      hardwareType: 'restaurant-table-card',
+      finish: 'walnut-grain',
+      accentColor: '#B45309',
+      premiumUpgrade: true,
+      aiReviewAssistantEnabled: true,
+      activationStatus: 'Active',
+      activatedAt: daysAgo(12),
+      nfcUid: '04:D2:55:19:AA:08:80',
+      ownerName: 'Vikram Sethi',
+      ownerPhone: '+91 98204 55110',
+      ownerEmail: 'vikram@saffroncourtyard.in',
+      services: [
+        {
+          id: 'srv_saffron_1',
+          title: 'On-Table Digital Menu & Order',
+          description: 'Zero-app menu with instant veg/non-veg filters and live KOT routing to the kitchen.',
+          priceLabel: 'Included',
+          category: 'Table Tech',
+        },
+        {
+          id: 'srv_saffron_2',
+          title: 'One-Tap Waiter Call & Bill Pay',
+          description: 'Instant table alerts for water, cutlery, or bill + UPI/card checkout with tip & split.',
+          priceLabel: 'Included',
+          category: 'Service',
+        },
+      ],
+      extraLinks: [
+        { id: 'lnk_menu_saffron', platform: 'menu', label: 'Digital Menu', url: 'https://saffroncourtyard.in/menu', enabled: true },
+        { id: 'lnk_upi_saffron', platform: 'upi', label: 'Pay Table Bill', url: 'https://saffroncourtyard.in/pay', enabled: true },
+        { id: 'lnk_wa_saffron', platform: 'whatsapp', label: 'WhatsApp Desk', url: 'https://wa.me/919820455110', enabled: true },
+        { id: 'lnk_ig_saffron', platform: 'instagram', label: 'Instagram', url: 'https://instagram.com/saffroncourtyard', enabled: true },
+        { id: 'lnk_trip_saffron', platform: 'tripadvisor', label: 'TripAdvisor', url: 'https://tripadvisor.com/saffroncourtyard', enabled: true },
+      ],
+      createdAt: daysAgo(15),
+      updatedAt: daysAgo(1),
     },
   ];
 
@@ -457,6 +507,30 @@ export function createSeedState(): AppStatePayload {
         summary: 'High trust and satisfaction driven by transparent consultation and calm studio environment.',
       },
       createdAt: daysAgo(2),
+    },
+    {
+      id: 'rev_108',
+      cardId: saffronCardId,
+      businessName: 'Saffron Courtyard Bistro',
+      customerName: 'Ritu Agarwal',
+      rating: 5,
+      reviewText:
+        'Loved the smart table card! We tapped once to open the menu, called our waiter for extra water with one button, split the bill on UPI, and left this review in seconds. Dal Saffron was unforgettable.',
+      aiAssisted: true,
+      highlights: ['Fast Service', 'Great Quality', 'Easy Checkout'],
+      sentiment: {
+        label: 'positive',
+        score: 0.95,
+        confidence: 96,
+        emotion: 'Delighted',
+        topics: ['Table Ordering', 'Food Quality', 'Checkout Speed'],
+        urgency: 'low',
+        summary: 'Guest praised seamless on-table NFC ordering, waiter call speed, and Dal Saffron.',
+      },
+      ownerReply:
+        'Thank you Ritu! Happy to hear the table card made your evening smooth—see you again soon!',
+      repliedAt: daysAgo(1),
+      createdAt: daysAgo(1),
     },
   ];
 

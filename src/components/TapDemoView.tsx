@@ -27,6 +27,7 @@ interface TapDemoViewProps {
   onSelectCard: (cardId: string) => void;
   onRecordTap: (cardId: string, channel: 'review' | SocialPlatformId) => Promise<void>;
   onReviewSubmitted: (review: CustomerReview) => void;
+  onOpenHospitality: () => void;
   onOpenDashboard: () => void;
 }
 
@@ -49,6 +50,7 @@ export function TapDemoView({
   onSelectCard,
   onRecordTap,
   onReviewSubmitted,
+  onOpenHospitality,
   onOpenDashboard,
 }: TapDemoViewProps) {
   const [tapPulse, setTapPulse] = useState(false);
@@ -223,6 +225,7 @@ export function TapDemoView({
 
   const handleExtraLinkTap = async (channel: SocialPlatformId, label: string) => {
     setLastClickedChannel(label);
+    showToast(`Recorded tap on ${label}`);
     await onRecordTap(activeCard.id, channel);
   };
 
@@ -250,6 +253,9 @@ export function TapDemoView({
             onChange={(e) => {
               onSelectCard(e.target.value);
               setLastSubmitted(null);
+              setLastClickedChannel(null);
+              setErrorMsg(null);
+              setReviewText('');
             }}
             className="px-3.5 py-2 text-sm font-medium text-zinc-900 bg-white border border-zinc-300 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
           >
@@ -315,6 +321,30 @@ export function TapDemoView({
             <div className="p-4 rounded-xl border border-zinc-200 bg-white text-xs text-zinc-700">
               Recorded live click on <strong className="text-zinc-950">{lastClickedChannel}</strong>{' '}
               — channel tap distribution updated in Dashboard.
+            </div>
+          )}
+
+          {(activeCard.hardwareType === 'restaurant-table-card' ||
+            activeCard.category.toLowerCase().includes('restaurant') ||
+            activeCard.category.toLowerCase().includes('hotel') ||
+            activeCard.category.toLowerCase().includes('cafe')) && (
+            <div className="p-5 rounded-xl border border-blue-200 bg-blue-50/60 space-y-2.5">
+              <p className="text-xs font-semibold text-[#1D4ED8]">
+                Looking for Table Ordering, Payment &amp; Waiter Calling?
+              </p>
+              <p className="text-xs text-zinc-700 leading-relaxed">
+                This venue uses smart table NFC features. Open the interactive Restaurant &amp; Hotel
+                Table Simulator to test the digital menu, KOT ordering, waiter call alerts, and bill
+                split.
+              </p>
+              <button
+                type="button"
+                onClick={onOpenHospitality}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-medium"
+              >
+                Open Table &amp; Waiter Demo
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
             </div>
           )}
 

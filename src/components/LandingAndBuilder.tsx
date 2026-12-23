@@ -1,14 +1,19 @@
 import { useState, type FormEvent } from 'react';
 import {
   ArrowRight,
+  BellRing,
   Check,
+  CreditCard,
   MonitorSmartphone,
   Minus,
   Plus,
   Search,
   ShieldCheck,
+  ShoppingBag,
   Smartphone,
+  Star,
   Trash2,
+  UtensilsCrossed,
 } from 'lucide-react';
 import type {
   CardFinish,
@@ -21,8 +26,10 @@ import type {
 } from '../types';
 import { calculateOrderPricing, PRICING_CONSTANTS } from '../types';
 import {
+  ACCENT_SWATCHES,
   BUSINESS_CATEGORIES,
   EXTRA_LINK_CATALOG,
+  FINISH_PRESETS,
   formatInr,
   GENERATED_IMAGES,
   HARDWARE_CATALOG,
@@ -32,6 +39,18 @@ import { MediaFrame } from './MediaFrame';
 import { NfcCardPreview } from './NfcCardPreview';
 import { PlatformIcon } from './PlatformIcon';
 import { PlatformShowcase } from './PlatformShowcase';
+import {
+  BlurText,
+  BorderBeamFrame,
+  CountUp,
+  NfcTapPulseGraphic,
+  PlatformMarquee,
+  Reveal,
+  ShimmerButton,
+  ShinyText,
+  SpotlightCard,
+} from './ui/MotionPrimitives';
+import { motion } from 'motion/react';
 
 interface LandingAndBuilderProps {
   activeCard: NfcCardConfig;
@@ -60,6 +79,7 @@ interface LandingAndBuilderProps {
     shippingCity: string;
     designNotes: string;
   }) => Promise<CardOrder>;
+  onOpenHospitality: () => void;
   onOpenTapDemo: () => void;
   onOpenDashboard: () => void;
 }
@@ -68,6 +88,7 @@ export function LandingAndBuilder({
   activeCard,
   onSaveCard,
   onPlaceOrder,
+  onOpenHospitality,
   onOpenTapDemo,
   onOpenDashboard,
 }: LandingAndBuilderProps) {
@@ -82,8 +103,8 @@ export function LandingAndBuilder({
   const [hardwareType, setHardwareType] = useState<HardwareFormFactor>(
     activeCard.hardwareType ?? 'review-card'
   );
-  const finish: CardFinish = activeCard.finish ?? 'obsidian-metal';
-  const accentColor = activeCard.accentColor || '#1D4ED8';
+  const [finish, setFinish] = useState<CardFinish>(activeCard.finish ?? 'obsidian-metal');
+  const [accentColor, setAccentColor] = useState<string>(activeCard.accentColor || '#1D4ED8');
   const [extraLinks, setExtraLinks] = useState<ExtraLink[]>(activeCard.extraLinks);
   const [services, setServices] = useState<CardServiceItem[]>(activeCard.services ?? []);
   const [premiumUpgrade, setPremiumUpgrade] = useState(activeCard.premiumUpgrade);
@@ -314,63 +335,138 @@ export function LandingAndBuilder({
 
   return (
     <div className="bg-[#FAFAFA]">
-      {/* Hero Section */}
-      <section className="max-w-7xl mx-auto px-6 lg:px-8 pt-12 pb-16 lg:pt-20 lg:pb-24">
+      {/* Hero Section (Linear / Stripe / Aceternity / MotionSites inspired) */}
+      <section className="relative overflow-hidden bg-grid-subtle border-b border-zinc-200/70">
+        {/* Soft ambient radial spotlight aura */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[900px] h-[420px] rounded-full opacity-55 blur-3xl"
+          style={{
+            background:
+              'radial-gradient(ellipse at center, rgba(29,78,216,0.16) 0%, rgba(147,197,253,0.10) 42%, transparent 72%)',
+          }}
+        />
+        <div className="relative max-w-7xl mx-auto px-6 lg:px-8 pt-12 pb-14 lg:pt-20 lg:pb-20">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
           <div className="lg:col-span-6 flex flex-col justify-between py-2">
             <div>
-              <p className="text-xs font-medium text-zinc-500">
-                TapwithDev Smart NFC Hardware & Digital Identity Platform
-              </p>
-              <h1
-                className="mt-4 font-display font-semibold tracking-tight text-zinc-950 leading-[1.06]"
-                style={{ fontSize: 'clamp(2.25rem, 4vw, 3.75rem)' }}
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.45 }}
+                className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-zinc-200 shadow-[0_2px_10px_-4px_rgba(0,0,0,0.08)] text-xs font-medium"
               >
-                Smart NFC review cards with real-time AI sentiment insight.
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <ShinyText>TapwithDev · Smart NFC Hardware &amp; Table Systems</ShinyText>
+              </motion.div>
+
+              <h1
+                className="mt-5 font-display font-semibold tracking-tight text-zinc-950 leading-[1.04]"
+                style={{ fontSize: 'clamp(2.35rem, 4.2vw, 3.85rem)' }}
+              >
+                <BlurText text="Smart NFC cards built for reviews, dining & real-time AI insight." />
               </h1>
-              <p className="mt-6 text-base lg:text-lg text-zinc-600 leading-relaxed max-w-xl">
+
+              <motion.p
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.5, delay: 0.25 }}
+                className="mt-6 text-base lg:text-lg text-zinc-600 leading-relaxed max-w-xl"
+              >
                 Give walk-in customers a single tap to leave a Google review assisted by AI,
-                connect every social platform on one modular card, and track customer sentiment live
-                without writing a line of code.
-              </p>
+                power restaurant tables with menu, ordering, waiter call &amp; UPI pay, and track
+                customer sentiment live without writing a line of code.
+              </motion.p>
             </div>
 
-            <div className="mt-8 flex flex-wrap items-center gap-4">
-              <button
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.5, delay: 0.35 }}
+              className="mt-8 flex flex-wrap items-center gap-3"
+            >
+              <ShimmerButton
                 type="button"
+                variant="cobalt"
                 onClick={scrollToConfigurator}
-                className="inline-flex items-center gap-2 px-6 py-3 text-sm font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                className="px-6 py-3 text-sm whitespace-nowrap shrink-0"
               >
                 Configure Your NFC Card
                 <ArrowRight className="w-4 h-4" />
-              </button>
+              </ShimmerButton>
+              <ShimmerButton
+                type="button"
+                variant="obsidian"
+                onClick={onOpenHospitality}
+                className="px-5 py-3 text-sm whitespace-nowrap shrink-0"
+              >
+                <UtensilsCrossed className="w-4 h-4 text-blue-400" />
+                For Restaurants &amp; Hotels
+              </ShimmerButton>
               <button
                 type="button"
                 onClick={onOpenTapDemo}
-                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-medium text-zinc-800 bg-white border border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-medium text-zinc-800 bg-white border border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50 rounded-lg transition-all active:scale-[0.98] whitespace-nowrap shrink-0 shadow-[0_2px_8px_-4px_rgba(0,0,0,0.08)]"
               >
                 <Smartphone className="w-4 h-4 text-zinc-500" />
                 Try Live Tap Demo
               </button>
-            </div>
+            </motion.div>
           </div>
 
-          <div className="lg:col-span-6">
-            <MediaFrame
-              src={GENERATED_IMAGES.heroStudio}
-              alt="Matte black anodized TapwithDev NFC review card beside a modern smartphone on a limestone counter"
-              fallbackTitle="TapwithDev Matte Obsidian NFC Card"
-              className="w-full h-full min-h-[300px] lg:min-h-[420px] rounded-xl border border-zinc-200"
-              imgClassName="w-full h-full object-cover"
-            />
-          </div>
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ duration: 0.65, delay: 0.15, ease: [0.22, 1, 0.36, 1] }}
+            className="lg:col-span-6 relative"
+          >
+            <BorderBeamFrame className="h-full shadow-[0_28px_60px_-28px_rgba(9,9,11,0.38)]">
+              <MediaFrame
+                src={GENERATED_IMAGES.heroStudio}
+                alt="Matte black anodized TapwithDev NFC review card beside a modern smartphone on a limestone counter"
+                fallbackTitle="TapwithDev Matte Obsidian NFC Card"
+                className="w-full h-full min-h-[320px] lg:min-h-[430px]"
+                imgClassName="w-full h-full object-cover transition-transform duration-700 hover:scale-[1.03]"
+              />
+            </BorderBeamFrame>
+
+            {/* Floating Live Proof Badges (21st.dev / MotionSites inspired) */}
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.55, delay: 0.5 }}
+              className="hidden sm:flex z-20 items-center gap-2.5 absolute -bottom-4 left-5 px-3.5 py-2.5 rounded-xl bg-white/95 backdrop-blur-md border border-zinc-200/90 shadow-[0_14px_30px_-14px_rgba(9,9,11,0.28)]"
+            >
+              <div className="w-8 h-8 rounded-lg bg-amber-50 flex items-center justify-center">
+                <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-zinc-950 leading-none">
+                  4.9★ Avg Rating
+                </p>
+                <p className="text-[10px] font-mono text-emerald-700 mt-1">
+                  +312% faster Google reviews
+                </p>
+              </div>
+            </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, y: -12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.55, delay: 0.62 }}
+              className="hidden sm:flex z-20 items-center gap-2 absolute top-4 right-4 px-3 py-1.5 rounded-full bg-zinc-950/90 backdrop-blur-md text-white border border-white/15 shadow-lg text-[11px] font-mono"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              NFC Tap · 0.8s load
+            </motion.div>
+          </motion.div>
         </div>
 
-        {/* Full-Width Proof & Pricing Clarity Strip */}
-        <div className="mt-14 pt-10 border-t border-zinc-200 grid grid-cols-2 lg:grid-cols-4 gap-8">
+        {/* Full-Width Proof & Animated CountUp Strip */}
+        <Reveal delay={0.1} className="mt-16 pt-10 border-t border-zinc-200/90 grid grid-cols-2 lg:grid-cols-4 gap-8">
           <div>
             <p className="font-mono text-2xl lg:text-3xl font-semibold text-zinc-950 tabular-nums">
-              {formatInr(PRICING_CONSTANTS.BASE_REVIEW_CARD_INR)}
+              <CountUp to={PRICING_CONSTANTS.BASE_REVIEW_CARD_INR} prefix="₹" />
             </p>
             <p className="mt-1.5 text-sm text-zinc-600">
               Base NFC Review Card with AI review assistant and live dashboard
@@ -378,7 +474,7 @@ export function LandingAndBuilder({
           </div>
           <div>
             <p className="font-mono text-2xl lg:text-3xl font-semibold text-zinc-950 tabular-nums">
-              +{formatInr(PRICING_CONSTANTS.EXTRA_LINK_INR)}
+              <CountUp to={PRICING_CONSTANTS.EXTRA_LINK_INR} prefix="+₹" />
             </p>
             <p className="mt-1.5 text-sm text-zinc-600">
               Per additional link (Instagram, WhatsApp, YouTube, Website, X, Facebook)
@@ -386,7 +482,7 @@ export function LandingAndBuilder({
           </div>
           <div>
             <p className="font-mono text-2xl lg:text-3xl font-semibold text-zinc-950 tabular-nums">
-              Under 15s
+              Under <CountUp to={15} suffix="s" />
             </p>
             <p className="mt-1.5 text-sm text-zinc-600">
               Average smartphone tap-to-review completion across iOS and Android
@@ -394,11 +490,19 @@ export function LandingAndBuilder({
           </div>
           <div>
             <p className="font-mono text-2xl lg:text-3xl font-semibold text-zinc-950 tabular-nums">
-              24/7 Care
+              <CountUp to={43} suffix="+" /> Links
             </p>
             <p className="mt-1.5 text-sm text-zinc-600">
-              TapwithDev Premium custom design support and live technical assistance
+              Supported social, menu, UPI payment, marketplace &amp; review hubs
             </p>
+          </div>
+        </Reveal>
+        </div>
+
+        {/* Infinite Integration Marquee (21st.dev inspired) */}
+        <div className="relative border-t border-zinc-200/70 bg-white/75 backdrop-blur-sm py-3">
+          <div className="max-w-7xl mx-auto px-6 lg:px-8">
+            <PlatformMarquee />
           </div>
         </div>
       </section>
@@ -415,7 +519,8 @@ export function LandingAndBuilder({
 
           <div className="mt-12 grid grid-cols-1 lg:grid-cols-12 gap-8">
             <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-6">
-              <div className="p-6 rounded-xl border border-zinc-200 bg-[#FAFAFA] flex flex-col justify-between">
+              <SpotlightCard className="p-6 rounded-xl border border-zinc-200 bg-[#FAFAFA]">
+                <div className="h-full flex flex-col justify-between">
                 <div>
                   <p className="text-xs font-mono text-zinc-500">01 · Digital Visiting Card</p>
                   <h3 className="mt-3 font-display text-xl font-semibold text-zinc-950">
@@ -432,9 +537,11 @@ export function LandingAndBuilder({
                   </span>
                   <span className="text-xs text-zinc-500">One-time per card</span>
                 </div>
-              </div>
+                </div>
+              </SpotlightCard>
 
-              <div className="p-6 rounded-xl border border-zinc-200 bg-[#FAFAFA] flex flex-col justify-between">
+              <SpotlightCard className="p-6 rounded-xl border border-zinc-200 bg-[#FAFAFA]">
+                <div className="h-full flex flex-col justify-between">
                 <div>
                   <p className="text-xs font-mono text-zinc-500">02 · Reputation & AI</p>
                   <h3 className="mt-3 font-display text-xl font-semibold text-zinc-950">
@@ -451,9 +558,11 @@ export function LandingAndBuilder({
                   </span>
                   <span className="text-xs text-zinc-500">AI assistant included</span>
                 </div>
-              </div>
+                </div>
+              </SpotlightCard>
 
-              <div className="p-6 rounded-xl border border-zinc-200 bg-[#FAFAFA] flex flex-col justify-between">
+              <SpotlightCard className="p-6 rounded-xl border border-zinc-200 bg-[#FAFAFA]">
+                <div className="h-full flex flex-col justify-between">
                 <div>
                   <p className="text-xs font-mono text-zinc-500">03 · Countertop & Combo</p>
                   <h3 className="mt-3 font-display text-xl font-semibold text-zinc-950">
@@ -476,9 +585,15 @@ export function LandingAndBuilder({
                     Preview Screens
                   </button>
                 </div>
-              </div>
+                </div>
+              </SpotlightCard>
 
-              <div className="p-6 rounded-xl border border-zinc-900 bg-zinc-950 text-white flex flex-col justify-between">
+              <SpotlightCard
+                dark
+                spotlightColor="rgba(59, 130, 246, 0.22)"
+                className="p-6 rounded-xl border border-zinc-900 bg-zinc-950 text-white"
+              >
+                <div className="h-full flex flex-col justify-between">
                 <div>
                   <p className="text-xs font-mono text-zinc-400">04 · Custom Printing & Care</p>
                   <h3 className="mt-3 font-display text-xl font-semibold text-white">
@@ -495,7 +610,8 @@ export function LandingAndBuilder({
                   </span>
                   <span className="text-xs text-zinc-400">Custom design + 24/7 SLA</span>
                 </div>
-              </div>
+                </div>
+              </SpotlightCard>
             </div>
 
             <div className="lg:col-span-5 flex flex-col gap-6">
@@ -512,6 +628,106 @@ export function LandingAndBuilder({
                 className="flex-1 min-h-[220px] rounded-xl border border-zinc-200"
               />
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Smart NFC Solution for Restaurants & Hotels Showcase */}
+      <section className="relative overflow-hidden border-t border-zinc-800 bg-zinc-950 bg-grid-dark text-white py-16 lg:py-24">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-32 right-0 w-[680px] h-[420px] rounded-full opacity-35 blur-3xl"
+          style={{
+            background: 'radial-gradient(ellipse at center, rgba(37,99,235,0.45), transparent 70%)',
+          }}
+        />
+        <div className="relative max-w-7xl mx-auto px-6 lg:px-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+            <Reveal className="lg:col-span-6 space-y-5">
+              <div className="flex items-center gap-4">
+                <NfcTapPulseGraphic className="w-14 h-14" />
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-blue-500/15 border border-blue-400/30">
+                  <UtensilsCrossed className="w-3.5 h-3.5 text-blue-300" />
+                  <ShinyText dark>Hospitality Smart Table Suite</ShinyText>
+                </span>
+              </div>
+              <h2 className="font-display text-3xl lg:text-4xl font-semibold tracking-tight leading-tight">
+                One NFC card on every restaurant table or hotel room.
+              </h2>
+              <p className="text-sm lg:text-base text-zinc-300 leading-relaxed max-w-xl">
+                Replace printed menus and missed waiter waves. Guests tap once on the table card to
+                open your digital menu, place food orders, call a waiter or housekeeping, split &amp;
+                pay the bill on UPI, and leave an AI-assisted Google review.
+              </p>
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                <ShimmerButton
+                  type="button"
+                  variant="white"
+                  onClick={onOpenHospitality}
+                  className="px-6 py-3 text-sm"
+                >
+                  Open Live Table &amp; Waiter Demo
+                  <ArrowRight className="w-4 h-4" />
+                </ShimmerButton>
+                <span className="text-xs text-zinc-400">
+                  Interactive guest phone + live staff alert console
+                </span>
+              </div>
+            </Reveal>
+
+            <Reveal delay={0.12} className="lg:col-span-6">
+              <BorderBeamFrame dark innerClassName="p-5 sm:p-6 bg-zinc-950/90">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {[
+                {
+                  icon: UtensilsCrossed,
+                  title: 'Instant On-Table Menu',
+                  desc: 'Veg/non-veg filters, prep time & zero app download.',
+                },
+                {
+                  icon: ShoppingBag,
+                  title: 'Direct Order to Kitchen',
+                  desc: 'Guests order from the table; live KOT tickets hit staff screens.',
+                },
+                {
+                  icon: BellRing,
+                  title: '1-Tap Waiter & Butler Call',
+                  desc: 'Call waiter, refill water, extra cutlery, or housekeeping.',
+                },
+                {
+                  icon: CreditCard,
+                  title: 'UPI Pay, Tip & Split Bill',
+                  desc: 'Itemized GST bill with instant UPI checkout, tip & group split.',
+                },
+              ].map((feat) => (
+                <SpotlightCard
+                  key={feat.title}
+                  dark
+                  spotlightColor="rgba(59, 130, 246, 0.24)"
+                  className="p-4 rounded-xl border border-zinc-800 bg-zinc-900/70"
+                >
+                  <div className="space-y-2">
+                    <div className="w-8 h-8 rounded-lg bg-blue-500/15 text-blue-400 flex items-center justify-center">
+                      <feat.icon className="w-4 h-4" />
+                    </div>
+                    <p className="font-display text-sm font-semibold text-white">{feat.title}</p>
+                    <p className="text-xs text-zinc-400 leading-relaxed">{feat.desc}</p>
+                  </div>
+                </SpotlightCard>
+              ))}
+              <div className="sm:col-span-2 p-4 rounded-xl border border-zinc-800 bg-zinc-900/50 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-xs text-zinc-300">
+                  <Star className="w-4 h-4 fill-amber-400 text-amber-400 shrink-0" />
+                  <span>
+                    <strong className="text-white">Post-Meal AI Google Reviews:</strong> Automatically
+                    invites guests to rate right after paying, streaming sentiment straight to your
+                    dashboard.
+                  </span>
+                </div>
+              </div>
+              </div>
+              </BorderBeamFrame>
+            </Reveal>
           </div>
         </div>
       </section>
@@ -557,7 +773,9 @@ export function LandingAndBuilder({
                   <h3 className="font-display text-lg font-semibold text-zinc-950">
                     1. Business Profile & Review Destination
                   </h3>
-                  <span className="text-xs font-mono text-zinc-500">Included · ₹2,000 base</span>
+                  <span className="text-xs font-mono text-zinc-500">
+                    Included · {formatInr(selectedHardware.priceInr)} base
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -723,7 +941,7 @@ export function LandingAndBuilder({
               {/* Step 2: Select NFC Hardware Kit */}
               <div className="p-6 sm:p-7 rounded-xl border border-zinc-200 bg-white space-y-5">
                 <h3 className="font-display text-lg font-semibold text-zinc-950">
-                  2. Select NFC Hardware Kit
+                  2. Select NFC Hardware Kit, Finish &amp; Brand Color
                 </h3>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -750,6 +968,64 @@ export function LandingAndBuilder({
                       </button>
                     );
                   })}
+                </div>
+
+                {/* Material Finish & Accent Swatches */}
+                <div className="pt-4 border-t border-zinc-100 grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div className="space-y-2">
+                    <span className="text-xs font-medium text-zinc-700">Card Finish</span>
+                    <div className="grid grid-cols-2 gap-2">
+                      {FINISH_PRESETS.map((preset) => {
+                        const active = finish === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => setFinish(preset.id)}
+                            className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-left text-xs font-medium transition-colors ${
+                              active
+                                ? 'border-[#1D4ED8] bg-blue-50/50 text-zinc-950'
+                                : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300'
+                            }`}
+                          >
+                            <span
+                              className="w-4 h-4 rounded-full border border-zinc-300 shrink-0"
+                              style={{ backgroundColor: preset.swatchHex }}
+                            />
+                            <span className="truncate">{preset.name.split(' ')[0]} {preset.name.split(' ')[1]}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="text-xs font-medium text-zinc-700">Brand Accent Color</span>
+                    <div className="flex flex-wrap gap-2">
+                      {ACCENT_SWATCHES.map((sw) => {
+                        const active = accentColor.toLowerCase() === sw.hex.toLowerCase();
+                        return (
+                          <button
+                            key={sw.hex}
+                            type="button"
+                            onClick={() => setAccentColor(sw.hex)}
+                            title={sw.name}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[11px] font-medium transition-colors ${
+                              active
+                                ? 'border-zinc-950 bg-zinc-950 text-white'
+                                : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300'
+                            }`}
+                          >
+                            <span
+                              className="w-3 h-3 rounded-full border border-white/40 shrink-0"
+                              style={{ backgroundColor: sw.hex }}
+                            />
+                            <span>{sw.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1248,12 +1524,15 @@ export function LandingAndBuilder({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {HARDWARE_CATALOG.map((item) => (
-              <div
+              <SpotlightCard
                 key={item.id}
-                className="p-6 rounded-xl border border-zinc-800 bg-zinc-900/60 flex flex-col justify-between space-y-5"
+                dark
+                spotlightColor="rgba(59, 130, 246, 0.22)"
+                className="p-6 rounded-xl border border-zinc-800 bg-zinc-900/60"
               >
+                <div className="h-full flex flex-col justify-between space-y-5">
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-mono text-blue-400">{item.badge}</span>
@@ -1280,11 +1559,12 @@ export function LandingAndBuilder({
                     setHardwareType(item.id);
                     scrollToConfigurator();
                   }}
-                  className="w-full py-2 px-3 text-xs font-medium text-zinc-950 bg-white hover:bg-zinc-200 rounded-lg transition-colors"
+                  className="w-full py-2 px-3 text-xs font-medium text-zinc-950 bg-white hover:bg-zinc-200 rounded-lg transition-colors active:scale-[0.98]"
                 >
                   Configure {item.shortLabel}
                 </button>
-              </div>
+                </div>
+              </SpotlightCard>
             ))}
           </div>
         </div>

@@ -12,6 +12,7 @@
     scroll-behavior: smooth;
     background-color: #fafafa;
     color: #09090b;
+    text-rendering: optimizeLegibility;
   }
 
   h1,
@@ -20,6 +21,7 @@
   h4 {
     font-family: var(--font-display);
     text-wrap: balance;
+    letter-spacing: -0.028em;
   }
 
   button,
@@ -33,9 +35,159 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Linear / Vercel inspired subtle architectural backdrops */
+.bg-grid-subtle {
+  background-image:
+    linear-gradient(to right, rgba(24, 24, 27, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(24, 24, 27, 0.045) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+.bg-grid-dark {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+.bg-dot-subtle {
+  background-image: radial-gradient(rgba(24, 24, 27, 0.09) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Shimmer Button sweep (Uiverse / 21st.dev / Magic UI inspired) */
+@keyframes shimmer-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+.btn-shimmer {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.btn-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.28),
+    transparent
+  );
+  transform: translateX(-120%) skewX(-18deg);
+  animation: shimmer-sweep 3.8s cubic-bezier(0.25, 0.46, 0.45, 0.94) infinite;
+  pointer-events: none;
+}
+
+.btn-shimmer:hover::after {
+  animation-duration: 1.4s;
+}
+
+/* Metallic Shiny Text (React Bits inspired) */
+@keyframes shiny-text-flow {
+  0% {
+    background-position: 200% center;
+  }
+  100% {
+    background-position: -200% center;
+  }
+}
+
+.shiny-text {
+  background-size: 220% auto;
+  animation: shiny-text-flow 5.5s linear infinite;
+}
+
+/* Conic Border Beam (Magic UI / Aceternity inspired) */
+@keyframes border-beam-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.border-beam-ring {
+  animation: border-beam-spin 7s linear infinite;
+}
+
+/* Infinite Smooth Marquee (21st.dev inspired) */
+@keyframes marquee-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.marquee-track {
+  display: flex;
+  width: max-content;
+  animation: marquee-scroll 34s linear infinite;
+}
+
+.marquee-wrap:hover .marquee-track {
+  animation-play-state: paused;
+}
+
+.marquee-mask {
+  mask-image: linear-gradient(to right, transparent, black 10%, black 90%, transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent, black 10%, black 90%, transparent);
+}
+
+/* Subtle NFC Radar Pulse (LottieFiles-style lightweight vector loop) */
+@keyframes nfc-wave {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+.nfc-wave-1 {
+  transform-origin: center;
+  animation: nfc-wave 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.nfc-wave-2 {
+  transform-origin: center;
+  animation: nfc-wave 2.4s cubic-bezier(0.22, 1, 0.36, 1) 0.8s infinite;
+}
+
+.nfc-wave-3 {
+  transform-origin: center;
+  animation: nfc-wave 2.4s cubic-bezier(0.22, 1, 0.36, 1) 1.6s infinite;
+}
+
+/* Refined Floating Card Elevation */
+.glass-nav {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: saturate(180%) blur(14px);
+  -webkit-backdrop-filter: saturate(180%) blur(14px);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+  .btn-shimmer::after,
+  .shiny-text,
+  .border-beam-ring,
+  .marquee-track,
+  .nfc-wave-1,
+  .nfc-wave-2,
+  .nfc-wave-3 {
+    animation: none !important;
   }
   *,
   *::before,

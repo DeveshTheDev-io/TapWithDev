@@ -15,6 +15,14 @@ import type {
   ExtraLink,
   FinancialEntry,
   HardwareFormFactor,
+  HospitalityOrderStatus,
+  HospitalityPaymentMethod,
+  HospitalityRequestStatus,
+  HospitalityRequestType,
+  HospitalityServiceRequest,
+  HospitalityStatePayload,
+  HospitalityTableOrder,
+  HospitalityVenueMode,
   IssueSeverity,
   IssueStatus,
   NfcCardConfig,
@@ -22,10 +30,12 @@ import type {
   OrderStatus,
   SentimentAnalysis,
   SocialPlatformId,
+  TableOrderItem,
   TapEvent,
 } from '../src/types.ts';
 import { calculateOrderPricing } from '../src/types.ts';
 import { createSeedState } from '../src/seedData.ts';
+import { createHospitalitySeedState } from '../src/lib/hospitalityData.ts';
 import {
   cardToRow,
   createInitialAdminSeed,
@@ -55,6 +65,55 @@ function resolveStorePath(): string {
 }
 
 const STORE_PATH = resolveStorePath();
+
+function resolveHospitalityStorePath(): string {
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join(os.tmpdir(), 'tapwithdev-hospitality-store.json');
+  }
+  return path.resolve(process.cwd(), 'data', 'hospitality-store.json');
+}
+
+const HOSPITALITY_STORE_PATH = resolveHospitalityStorePath();
+
+function loadHospitalityStore(): HospitalityStatePayload {
+  try {
+    const dir = path.dirname(HOSPITALITY_STORE_PATH);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    if (!fs.existsSync(HOSPITALITY_STORE_PATH)) {
+      const seed = createHospitalitySeedState();
+      try {
+        fs.writeFileSync(HOSPITALITY_STORE_PATH, JSON.stringify(seed, null, 2), 'utf-8');
+      } catch {
+        // Ignore on read-only FS
+      }
+      return seed;
+    }
+    const raw = fs.readFileSync(HOSPITALITY_STORE_PATH, 'utf-8');
+    const parsed = JSON.parse(raw) as HospitalityStatePayload;
+    if (!Array.isArray(parsed.orders) || !Array.isArray(parsed.requests)) {
+      return createHospitalitySeedState();
+    }
+    return parsed;
+  } catch {
+    return createHospitalitySeedState();
+  }
+}
+
+function saveHospitalityStore(state: HospitalityStatePayload): void {
+  try {
+    const dir = path.dirname(HOSPITALITY_STORE_PATH);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    fs.writeFileSync(HOSPITALITY_STORE_PATH, JSON.stringify(state, null, 2), 'utf-8');
+  } catch {
+    // Non-fatal on ephemeral/read-only serverless containers.
+  }
+}
+
+let hospitalityStore: HospitalityStatePayload = loadHospitalityStore();
 
 function loadStore(): AppStatePayload {
   try {
@@ -160,6 +219,83 @@ function requireAdmin(
     return;
   }
   next();
+}
+
+function isGeminiConfigured(): boolean {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  return Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY');
+}
+
+function buildLocalReviewDraft(params: {
+  businessName: string;
+  rating: number;
+  highlights: string[];
+  notes: string;
+  tone: string;
+}): string {
+  const { businessName, rating, highlights, notes, tone } = params;
+  const pick =
+    highlights.length > 0 ? highlights.slice(0, 3).join(', ').toLowerCase() : 'overall experience';
+  const noteText = notes.trim() ? ` ${notes.trim().replace(/\.$/, '')}.` : '';
+  if (rating === 1) {
+    return `Disappointing visit to ${businessName}. We faced issues with ${pick}.${noteText} Hoping the team addresses this promptly.`;
+  }
+  if (rating === 2) {
+    return `Visited ${businessName} recently, and the experience fell short—especially around ${pick}.${noteText} There is clear room to improve service consistency.`;
+  }
+  if (rating === 3) {
+    return `Decent overall visit at ${businessName}, though ${pick} could be smoother.${noteText} A few refinements would easily make this a 5-star spot.`;
+  }
+  if (tone.toLowerCase().startsWith('short')) {
+    return `Loved ${businessName}! Great ${pick}.${noteText} Super smooth NFC tap experience.`;
+  }
+  if (tone.toLowerCase().startsWith('detailed')) {
+    return `Had a genuinely memorable experience at ${businessName}. What stood out most was the ${pick}.${noteText} Everything felt thoughtful and effortless, and I would gladly recommend them to friends and family.`;
+  }
+  return `Really enjoyed my visit to ${businessName}! The ${pick} made everything stand out.${noteText} Happy to come back and recommend them.`;
+}
+
+function analyzeReviewSentimentLocally(
+  reviewText: string,
+  rating: number
+): SentimentAnalysis {
+  const text = reviewText.toLowerCase();
+  const negWords = ['slow', 'wait', 'rude', 'cold', 'late', 'bad', 'worst', 'dirty', 'lukewarm', 'expensive', 'wrong', 'missing', 'disappoint'];
+  const posWords = ['great', 'love', 'fast', 'friendly', 'fresh', 'clean', 'smooth', 'best', 'amazing', 'delicious', 'helpful', 'awesome', 'excellent'];
+  const negHits = negWords.filter((w) => text.includes(w)).length;
+  const posHits = posWords.filter((w) => text.includes(w)).length;
+
+  const baseScore = (rating - 3) / 2;
+  const score = Math.max(-1, Math.min(1, Number((baseScore + (posHits - negHits) * 0.1).toFixed(2))));
+  const label: SentimentAnalysis['label'] =
+    rating <= 2 || score <= -0.25 ? 'negative' : rating === 3 || score < 0.25 ? 'neutral' : 'positive';
+  const urgency: SentimentAnalysis['urgency'] =
+    label === 'negative' ? 'high' : label === 'neutral' ? 'medium' : 'low';
+  const emotion =
+    rating === 5 ? 'Delighted' : rating === 4 ? 'Satisfied' : rating === 3 ? 'Mixed' : rating === 2 ? 'Concerned' : 'Frustrated';
+
+  const topics: string[] = [];
+  if (/wait|slow|fast|speed|quick/.test(text)) topics.push('Service Speed');
+  if (/staff|waiter|server|friendly|rude|barista/.test(text)) topics.push('Staff Hospitality');
+  if (/food|menu|dish|coffee|taste|fresh|cold|biryani|dal/.test(text)) topics.push('Food & Quality');
+  if (/pay|bill|upi|price|split|checkout/.test(text)) topics.push('Checkout & Billing');
+  if (/clean|ambience|table|room|music|seating/.test(text)) topics.push('Ambience & Comfort');
+  if (topics.length === 0) topics.push('Customer Experience');
+
+  return {
+    label,
+    score,
+    confidence: 86,
+    emotion,
+    topics: topics.slice(0, 4),
+    urgency,
+    summary:
+      label === 'positive'
+        ? `Guest shared a ${rating}/5 positive experience highlighting ${topics[0].toLowerCase()}.`
+        : label === 'neutral'
+          ? `Mixed ${rating}/5 feedback pointing to an opportunity to improve ${topics[0].toLowerCase()}.`
+          : `Urgent ${rating}/5 concern regarding ${topics[0].toLowerCase()}—recommended for quick follow-up.`,
+  };
 }
 
 function getGeminiClient(): GoogleGenAI {
@@ -282,7 +418,13 @@ function sanitizeFinish(value: unknown): CardFinish {
 }
 
 function sanitizeHardwareType(value: unknown): HardwareFormFactor {
-  const allowed: HardwareFormFactor[] = ['review-card', 'business-card', 'nfc-standee', 'combo-2-plus-1'];
+  const allowed: HardwareFormFactor[] = [
+    'review-card',
+    'business-card',
+    'nfc-standee',
+    'restaurant-table-card',
+    'combo-2-plus-1',
+  ];
   return allowed.includes(value as HardwareFormFactor) ? (value as HardwareFormFactor) : 'review-card';
 }
 
@@ -736,6 +878,14 @@ export function createApiRouter(): express.Router {
         .filter(Boolean)
         .join('\n');
 
+      if (!isGeminiConfigured()) {
+        res.json({
+          draft: buildLocalReviewDraft({ businessName, rating, highlights, notes: rawNotes, tone }),
+          aiSource: 'local-preview',
+        });
+        return;
+      }
+
       const response = await generateWithLowBudgetFallback({
         contents: prompt,
         config: {
@@ -771,8 +921,16 @@ export function createApiRouter(): express.Router {
         return;
       }
 
+      if (!isGeminiConfigured()) {
+        res.json({
+          sentiment: analyzeReviewSentimentLocally(reviewText, rating),
+          aiSource: 'local-preview',
+        });
+        return;
+      }
+
       const sentiment = await analyzeReviewSentimentWithGemini(reviewText, rating, businessName);
-      res.json({ sentiment });
+      res.json({ sentiment, aiSource: 'gemini' });
     } catch (err) {
       const formatted = formatApiError(err);
       res.status(formatted.status).json({ error: formatted.message });
@@ -797,7 +955,9 @@ export function createApiRouter(): express.Router {
         return;
       }
 
-      const sentiment = await analyzeReviewSentimentWithGemini(reviewText, rating, businessName);
+      const sentiment = isGeminiConfigured()
+        ? await analyzeReviewSentimentWithGemini(reviewText, rating, businessName)
+        : analyzeReviewSentimentLocally(reviewText, rating);
 
       const review: CustomerReview = {
         id: `rev_${Date.now()}`,
@@ -849,6 +1009,15 @@ export function createApiRouter(): express.Router {
 
       if (!businessName || !reviewText) {
         res.status(400).json({ error: 'Business name and review text are required.' });
+        return;
+      }
+
+      if (!isGeminiConfigured()) {
+        const reply =
+          rating >= 4
+            ? `Thank you so much for visiting ${businessName}, ${customerName}! We truly appreciate your feedback and look forward to welcoming you back soon.`
+            : `Thank you for sharing honest feedback, ${customerName}. We apologize for falling short at ${businessName} and are reviewing this with our team right away.`;
+        res.json({ reply, aiSource: 'local-preview' });
         return;
       }
 
@@ -1381,6 +1550,202 @@ export function createApiRouter(): express.Router {
 
     localIssues = localIssues.filter((i) => i.id !== id);
     res.json({ deleted: id });
+  });
+
+  // ===== Hospitality (Restaurant & Hotel Table NFC APIs) =====
+
+  router.get('/hospitality/state', (_req, res) => {
+    res.json(hospitalityStore);
+  });
+
+  router.post('/hospitality/orders', (req, res) => {
+    const body = req.body ?? {};
+    const venue: HospitalityVenueMode = body.venue === 'hotel' ? 'hotel' : 'restaurant';
+    const tableNumber = sanitizeString(body.tableNumber, 32) || (venue === 'hotel' ? 'Room 408' : 'Table 12');
+    const guestName = sanitizeString(body.guestName, 60) || (venue === 'hotel' ? 'In-House Guest' : 'Table Guest');
+    const notes = sanitizeString(body.notes, 240);
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+
+    const items: TableOrderItem[] = rawItems
+      .slice(0, 30)
+      .map((item: unknown): TableOrderItem | null => {
+        const rec = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+        const priceInr = Math.max(0, Math.round(Number(rec.priceInr) || 0));
+        const quantity = Math.max(1, Math.min(20, Math.floor(Number(rec.quantity) || 1)));
+        const name = sanitizeString(rec.name, 80);
+        if (!name || priceInr <= 0) return null;
+        return {
+          itemId: sanitizeString(rec.itemId, 40) || `item_${Date.now()}`,
+          name,
+          priceInr,
+          quantity,
+        };
+      })
+      .filter((i: TableOrderItem | null): i is TableOrderItem => i !== null);
+
+    if (items.length === 0) {
+      res.status(400).json({ error: 'Add at least one menu item before placing an order.' });
+      return;
+    }
+
+    const subtotalInr = items.reduce((sum, item) => sum + item.priceInr * item.quantity, 0);
+    const taxInr = Math.round(subtotalInr * 0.05);
+    const totalInr = subtotalInr + taxInr;
+    const now = new Date().toISOString();
+
+    const order: HospitalityTableOrder = {
+      id: `KOT-${Math.floor(4100 + Math.random() * 5800)}`,
+      venue,
+      tableNumber,
+      guestName,
+      items,
+      notes,
+      subtotalInr,
+      taxInr,
+      tipInr: 0,
+      totalInr,
+      splitCount: 1,
+      status: 'Received',
+      paymentStatus: 'Unpaid',
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    hospitalityStore.orders.unshift(order);
+    if (hospitalityStore.orders.length > 100) {
+      hospitalityStore.orders = hospitalityStore.orders.slice(0, 100);
+    }
+    saveHospitalityStore(hospitalityStore);
+    res.status(201).json({ order });
+  });
+
+  router.patch('/hospitality/orders/:id', (req, res) => {
+    const id = sanitizeString(req.params.id, 40);
+    const idx = hospitalityStore.orders.findIndex((o) => o.id === id);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Table order not found.' });
+      return;
+    }
+
+    const allowedStatuses = new Set<HospitalityOrderStatus>([
+      'Received',
+      'Preparing',
+      'Served',
+      'Cancelled',
+    ]);
+    const allowedMethods = new Set<HospitalityPaymentMethod>([
+      'UPI',
+      'Card',
+      'Room Charge',
+      'Counter',
+    ]);
+
+    const current = hospitalityStore.orders[idx];
+    const nextStatus = allowedStatuses.has(req.body?.status)
+      ? (req.body.status as HospitalityOrderStatus)
+      : current.status;
+    const tipInr =
+      typeof req.body?.tipInr === 'number'
+        ? Math.max(0, Math.min(50000, Math.round(req.body.tipInr)))
+        : current.tipInr;
+    const splitCount =
+      typeof req.body?.splitCount === 'number'
+        ? Math.max(1, Math.min(12, Math.floor(req.body.splitCount)))
+        : current.splitCount;
+    const paymentStatus: 'Unpaid' | 'Paid' =
+      req.body?.paymentStatus === 'Paid' ? 'Paid' : current.paymentStatus;
+    const paymentMethod = allowedMethods.has(req.body?.paymentMethod)
+      ? (req.body.paymentMethod as HospitalityPaymentMethod)
+      : current.paymentMethod;
+
+    const updated: HospitalityTableOrder = {
+      ...current,
+      status: nextStatus,
+      tipInr,
+      splitCount,
+      totalInr: current.subtotalInr + current.taxInr + tipInr,
+      paymentStatus,
+      paymentMethod,
+      updatedAt: new Date().toISOString(),
+    };
+
+    hospitalityStore.orders[idx] = updated;
+    saveHospitalityStore(hospitalityStore);
+    res.json({ order: updated });
+  });
+
+  router.post('/hospitality/requests', (req, res) => {
+    const body = req.body ?? {};
+    const venue: HospitalityVenueMode = body.venue === 'hotel' ? 'hotel' : 'restaurant';
+    const tableNumber = sanitizeString(body.tableNumber, 32) || (venue === 'hotel' ? 'Room 408' : 'Table 12');
+    const allowedTypes = new Set<HospitalityRequestType>([
+      'Call Waiter',
+      'Fresh Water',
+      'Bring Bill',
+      'Extra Cutlery',
+      'Clean Table',
+      'Wi-Fi Help',
+      'Housekeeping',
+      'Extra Towels',
+      'Room Service',
+      'Laundry Pickup',
+      'Late Checkout',
+      'Luggage Help',
+    ]);
+    const requestType = allowedTypes.has(body.requestType)
+      ? (body.requestType as HospitalityRequestType)
+      : venue === 'hotel'
+        ? 'Room Service'
+        : 'Call Waiter';
+    const note = sanitizeString(body.note, 200);
+    const now = new Date().toISOString();
+
+    const request: HospitalityServiceRequest = {
+      id: `REQ-${Math.floor(100 + Math.random() * 899)}`,
+      venue,
+      tableNumber,
+      requestType,
+      note,
+      status: 'Open',
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    hospitalityStore.requests.unshift(request);
+    if (hospitalityStore.requests.length > 100) {
+      hospitalityStore.requests = hospitalityStore.requests.slice(0, 100);
+    }
+    saveHospitalityStore(hospitalityStore);
+    res.status(201).json({ request });
+  });
+
+  router.patch('/hospitality/requests/:id', (req, res) => {
+    const id = sanitizeString(req.params.id, 40);
+    const idx = hospitalityStore.requests.findIndex((r) => r.id === id);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Service request not found.' });
+      return;
+    }
+
+    const allowedStatuses = new Set<HospitalityRequestStatus>(['Open', 'Acknowledged', 'Resolved']);
+    const nextStatus = allowedStatuses.has(req.body?.status)
+      ? (req.body.status as HospitalityRequestStatus)
+      : hospitalityStore.requests[idx].status;
+
+    const updated: HospitalityServiceRequest = {
+      ...hospitalityStore.requests[idx],
+      status: nextStatus,
+      updatedAt: new Date().toISOString(),
+    };
+    hospitalityStore.requests[idx] = updated;
+    saveHospitalityStore(hospitalityStore);
+    res.json({ request: updated });
+  });
+
+  router.post('/hospitality/reset', (_req, res) => {
+    hospitalityStore = createHospitalitySeedState();
+    saveHospitalityStore(hospitalityStore);
+    res.json(hospitalityStore);
   });
 
   return router;

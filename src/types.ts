@@ -4,6 +4,7 @@ export type HardwareFormFactor =
   | 'review-card'
   | 'business-card'
   | 'nfc-standee'
+  | 'restaurant-table-card'
   | 'combo-2-plus-1';
 
 export type SocialPlatformId =
@@ -224,8 +225,86 @@ export const HARDWARE_BASE_PRICE_INR: Record<HardwareFormFactor, number> = {
   'review-card': 2000,
   'business-card': 2000,
   'nfc-standee': 2500,
+  'restaurant-table-card': 2200,
   'combo-2-plus-1': 4500,
 };
+
+// ===== Hospitality (Restaurant & Hotel Table NFC System) =====
+
+export type HospitalityVenueMode = 'restaurant' | 'hotel';
+
+export interface HospitalityMenuItem {
+  id: string;
+  venue: HospitalityVenueMode;
+  name: string;
+  category: string;
+  description: string;
+  priceInr: number;
+  isVeg: boolean;
+  badge?: string;
+  prepMinutes: number;
+}
+
+export interface TableOrderItem {
+  itemId: string;
+  name: string;
+  priceInr: number;
+  quantity: number;
+}
+
+export type HospitalityOrderStatus = 'Received' | 'Preparing' | 'Served' | 'Cancelled';
+export type HospitalityPaymentMethod = 'UPI' | 'Card' | 'Room Charge' | 'Counter';
+
+export interface HospitalityTableOrder {
+  id: string;
+  venue: HospitalityVenueMode;
+  tableNumber: string;
+  guestName: string;
+  items: TableOrderItem[];
+  notes: string;
+  subtotalInr: number;
+  taxInr: number;
+  tipInr: number;
+  totalInr: number;
+  splitCount: number;
+  status: HospitalityOrderStatus;
+  paymentStatus: 'Unpaid' | 'Paid';
+  paymentMethod?: HospitalityPaymentMethod;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type HospitalityRequestType =
+  | 'Call Waiter'
+  | 'Fresh Water'
+  | 'Bring Bill'
+  | 'Extra Cutlery'
+  | 'Clean Table'
+  | 'Wi-Fi Help'
+  | 'Housekeeping'
+  | 'Extra Towels'
+  | 'Room Service'
+  | 'Laundry Pickup'
+  | 'Late Checkout'
+  | 'Luggage Help';
+
+export type HospitalityRequestStatus = 'Open' | 'Acknowledged' | 'Resolved';
+
+export interface HospitalityServiceRequest {
+  id: string;
+  venue: HospitalityVenueMode;
+  tableNumber: string;
+  requestType: HospitalityRequestType;
+  note: string;
+  status: HospitalityRequestStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HospitalityStatePayload {
+  orders: HospitalityTableOrder[];
+  requests: HospitalityServiceRequest[];
+}
 
 export function calculateOrderPricing(
   enabledExtraLinksCount: number,
